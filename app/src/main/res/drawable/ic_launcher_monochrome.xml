@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Clean open journal silhouette within the 66dp adaptive safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,33.5C46.5,31.2 38.8,31.2 33,33.3C31.2,33.9 30,35.6 30,37.5V71.5C30,73.8 32.2,75.4 34.4,74.7C39.8,73.1 46.8,73.3 52,75.8V33.5ZM56,33.5V75.8C61.2,73.3 68.2,73.1 73.6,74.7C75.8,75.4 78,73.8 78,71.5V37.5C78,35.6 76.8,33.9 75,33.3C69.2,31.2 61.5,31.2 56,33.5ZM63,39H71V51L67,48.2L63,51V39Z" />
+</vector>

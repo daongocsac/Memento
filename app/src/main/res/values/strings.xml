@@ -1,0 +1,60 @@
+<resources>
+    <string name="app_name">MEMENTO – Nhật ký sự kiện</string>
+    <string name="app_brand_title">MEMENTO</string>
+    <string name="app_subtitle">Nhật ký sự kiện cá nhân</string>
+
+    <!-- Navigation -->
+    <string name="nav_journal">Nhật ký</string>
+    <string name="nav_calendar">Lịch</string>
+    <string name="nav_search">Tìm kiếm</string>
+    <string name="nav_settings">Cài đặt</string>
+
+    <!-- Journal Home -->
+    <string name="journal_welcome_header">Những sự kiện của bạn</string>
+    <string name="journal_empty_title">Chưa có sự kiện nào</string>
+    <string name="journal_empty_subtitle">Hãy lưu lại những khoảnh khắc, cuộc hẹn hoặc kỷ niệm quan trọng của bạn. Bạn có thể ghi cho hôm nay hoặc bất kỳ ngày nào trong quá khứ.</string>
+    <string name="journal_add_first">Ghi sự kiện đầu tiên</string>
+    <string name="fab_add_event">Thêm sự kiện</string>
+
+    <!-- Editor -->
+    <string name="editor_title_new">Sự kiện mới</string>
+    <string name="editor_title_edit">Chỉnh sửa sự kiện</string>
+    <string name="editor_field_title">Tiêu đề sự kiện *</string>
+    <string name="editor_field_title_hint">Ví dụ: Họp dự án, Sinh nhật mẹ, Chuyến đi Đà Lạt...</string>
+    <string name="editor_field_title_error">Vui lòng nhập tiêu đề sự kiện</string>
+    <string name="editor_field_description">Mô tả chi tiết</string>
+    <string name="editor_field_description_hint">Ghi chú thêm về bối cảnh, cảm xúc hoặc những người cùng tham gia...</string>
+    <string name="editor_field_date">Ngày diễn ra *</string>
+    <string name="editor_field_time">Giờ diễn ra (24 giờ)</string>
+    <string name="editor_field_time_empty">Chưa đặt giờ (tùy chọn)</string>
+    <string name="editor_field_category">Danh mục</string>
+    <string name="editor_field_category_none">Không phân loại</string>
+    <string name="editor_field_importance">Mức độ quan trọng</string>
+    <string name="editor_field_photos">Hình ảnh đính kèm</string>
+    <string name="editor_add_photos">Chọn ảnh từ thư viện</string>
+    <string name="editor_save">Lưu sự kiện</string>
+    <string name="editor_update">Cập nhật sự kiện</string>
+    <string name="editor_delete">Xóa sự kiện</string>
+
+    <!-- Importance -->
+    <string name="importance_normal">Thông thường</string>
+    <string name="importance_important">Quan trọng</string>
+    <string name="importance_very_important">Rất quan trọng</string>
+
+    <!-- Detail -->
+    <string name="detail_title">Chi tiết sự kiện</string>
+    <string name="detail_recorded_at">Ngày ghi nhận</string>
+    <string name="detail_updated_at">Cập nhật lần cuối</string>
+    <string name="detail_event_date">Ngày diễn ra</string>
+    <string name="detail_delete_confirm_title">Xóa sự kiện này?</string>
+    <string name="detail_delete_confirm_msg">Hành động này sẽ xóa vĩnh viễn sự kiện và ảnh đính kèm khỏi nhật ký của bạn.</string>
+
+    <!-- Common Actions -->
+    <string name="action_cancel">Hủy</string>
+    <string name="action_confirm">Xác nhận</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_edit">Chỉnh sửa</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_close">Đóng</string>
+    <string name="action_back">Quay lại</string>
+</resources>
