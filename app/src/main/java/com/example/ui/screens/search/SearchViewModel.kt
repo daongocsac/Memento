@@ -8,13 +8,13 @@ import com.example.data.local.EventWithCategory
 import com.example.data.local.ImportanceLevel
 import com.example.data.repository.MementoRepository
 import com.example.util.VietnameseDateTimeUtils
+import com.example.util.VietnameseSearchMatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -48,32 +48,51 @@ data class SearchUiState(
     val results: List<EventWithCategory> = emptyList()
 )
 
+private data class SearchCriteria(
+    val selectedCategoryId: Long? = null,
+    val selectedImportance: ImportanceLevel? = null,
+    val dateRangePreset: DateRangePreset = DateRangePreset.ALL,
+    val customStartDate: Long? = null,
+    val customEndDate: Long? = null
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SearchViewModel(
     private val repository: MementoRepository
 ) : ViewModel() {
 
-    private val _filter = MutableStateFlow(SearchFilterState())
+    private val _query = MutableStateFlow("")
+    private val _criteria = MutableStateFlow(SearchCriteria())
 
-    private val filterAndResultsFlow = _filter.flatMapLatest { filter ->
-        val (startDate, endDate) = resolveDateRange(filter)
+    private val dbFilteredEventsFlow = _criteria.flatMapLatest { criteria ->
+        val (startDate, endDate) = resolveDateRange(criteria)
         repository.searchEvents(
-            query = filter.query,
-            categoryId = filter.selectedCategoryId,
-            importance = filter.selectedImportance,
+            query = "",
+            categoryId = criteria.selectedCategoryId,
+            importance = criteria.selectedImportance,
             startDate = startDate,
             endDate = endDate
-        ).map { results -> filter to results }
+        )
     }
 
     val uiState: StateFlow<SearchUiState> = combine(
+        _query,
+        _criteria,
         repository.observeCategories(),
-        filterAndResultsFlow
-    ) { categories, (filter, results) ->
+        dbFilteredEventsFlow
+    ) { query, criteria, categories, dbEvents ->
+        val filter = SearchFilterState(
+            query = query,
+            selectedCategoryId = criteria.selectedCategoryId,
+            selectedImportance = criteria.selectedImportance,
+            dateRangePreset = criteria.dateRangePreset,
+            customStartDate = criteria.customStartDate,
+            customEndDate = criteria.customEndDate
+        )
         SearchUiState(
             filter = filter,
             categories = categories,
-            results = results
+            results = VietnameseSearchMatcher.filter(dbEvents, query)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -82,19 +101,19 @@ class SearchViewModel(
     )
 
     fun onQueryChange(query: String) {
-        _filter.update { it.copy(query = query) }
+        _query.value = query
     }
 
     fun onCategorySelected(categoryId: Long?) {
-        _filter.update { it.copy(selectedCategoryId = categoryId) }
+        _criteria.update { it.copy(selectedCategoryId = categoryId) }
     }
 
     fun onImportanceSelected(importance: ImportanceLevel?) {
-        _filter.update { it.copy(selectedImportance = importance) }
+        _criteria.update { it.copy(selectedImportance = importance) }
     }
 
     fun onDatePresetSelected(preset: DateRangePreset) {
-        _filter.update {
+        _criteria.update {
             it.copy(
                 dateRangePreset = preset,
                 customStartDate = if (preset == DateRangePreset.CUSTOM) it.customStartDate else null,
@@ -107,7 +126,7 @@ class SearchViewModel(
         if (startMillis == null && endMillis == null) return
         val start = startMillis ?: endMillis
         val end = endMillis ?: startMillis
-        _filter.update {
+        _criteria.update {
             it.copy(
                 dateRangePreset = DateRangePreset.CUSTOM,
                 customStartDate = start,
@@ -117,12 +136,13 @@ class SearchViewModel(
     }
 
     fun clearAllFilters() {
-        _filter.value = SearchFilterState()
+        _query.value = ""
+        _criteria.value = SearchCriteria()
     }
 
-    private fun resolveDateRange(filter: SearchFilterState): Pair<Long?, Long?> {
+    private fun resolveDateRange(criteria: SearchCriteria): Pair<Long?, Long?> {
         val today = VietnameseDateTimeUtils.todayUtcMidnightMillis()
-        return when (filter.dateRangePreset) {
+        return when (criteria.dateRangePreset) {
             DateRangePreset.ALL -> null to null
             DateRangePreset.TODAY -> today to today
             DateRangePreset.LAST_7_DAYS -> VietnameseDateTimeUtils.addDaysUtc(today, -6) to today
@@ -131,7 +151,7 @@ class SearchViewModel(
                 val (year, month, _) = VietnameseDateTimeUtils.getYearMonthDayUtc(today)
                 VietnameseDateTimeUtils.monthRangeUtc(year, month)
             }
-            DateRangePreset.CUSTOM -> filter.customStartDate to filter.customEndDate
+            DateRangePreset.CUSTOM -> criteria.customStartDate to criteria.customEndDate
         }
     }
 

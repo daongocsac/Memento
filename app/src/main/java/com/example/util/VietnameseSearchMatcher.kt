@@ -12,7 +12,7 @@ object VietnameseSearchMatcher {
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return true
 
-        val queryLower = trimmed.lowercase(viLocale)
+        val queryLower = Normalizer.normalize(trimmed, Normalizer.Form.NFC).lowercase(viLocale)
         val queryFolded = foldAccents(queryLower)
         val queryHasDiacritics = queryLower != queryFolded
 
@@ -27,7 +27,7 @@ object VietnameseSearchMatcher {
         )
 
         return searchableFields.any { field ->
-            val fieldLower = field.lowercase(viLocale)
+            val fieldLower = Normalizer.normalize(field, Normalizer.Form.NFC).lowercase(viLocale)
             if (queryHasDiacritics) {
                 fieldLower.contains(queryLower)
             } else {

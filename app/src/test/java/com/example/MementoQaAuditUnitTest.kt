@@ -239,6 +239,12 @@ class MementoQaAuditUnitTest {
         val congResults = vm.uiState.first { it.filter.query == "công" && it.results.size == 1 }.results
         assertEquals("Họp cổng thông tin", congResults.first().event.title)
 
+        // Decomposed NFD Vietnamese query still matches NFC-stored event title
+        val nfdQuery = java.text.Normalizer.normalize("đà lạt", java.text.Normalizer.Form.NFD)
+        vm.onQueryChange(nfdQuery)
+        val nfdResults = vm.uiState.first { it.filter.query == nfdQuery && it.results.size == 1 }.results
+        assertEquals("Đi du lịch Đà Lạt", nfdResults.first().event.title)
+
         // Filter combinations: category + importance + custom date range
         vm.clearAllFilters()
         vm.onCategorySelected(tripCatId)
