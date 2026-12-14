@@ -3,7 +3,9 @@ package com.example.data.storage
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.documentfile.provider.DocumentFile
 import com.example.data.local.MementoDatabase
 import com.example.data.preferences.BackupHistoryStatus
 import com.example.data.preferences.MementoPreferences
@@ -110,6 +112,88 @@ object BackupArchiveNaming {
     }
 }
 
+object BackupFolderPathFormatter {
+    private val INVALID_SEGMENT_CHARS = setOf(':', '*', '?', '"', '<', '>', '|')
+
+    fun sanitizeSubfolderSegments(rawPath: String): List<String> {
+        if (rawPath.isBlank()) return emptyList()
+        return rawPath
+            .replace('\\', '/')
+            .split('/')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .onEach { segment ->
+                if (segment == "." || segment == ".." || segment.any { it in INVALID_SEGMENT_CHARS || it.code < 32 }) {
+                    throw IllegalArgumentException(
+                        "Tên thư mục con không hợp lệ: \"$segment\". Không dùng '.', '..' hoặc ký tự đặc biệt."
+                    )
+                }
+            }
+    }
+
+    fun normalizeSubfolderPath(rawPath: String): String {
+        return sanitizeSubfolderSegments(rawPath).joinToString("/")
+    }
+
+    fun formatTreeUriDisplayPath(
+        context: Context,
+        treeUri: Uri,
+        subfolderPath: String = ""
+    ): String {
+        val baseLabel = resolveTreeBaseLabel(context, treeUri)
+        val extraSegments = runCatching { sanitizeSubfolderSegments(subfolderPath) }.getOrDefault(emptyList())
+        return if (extraSegments.isEmpty()) {
+            baseLabel
+        } else {
+            "$baseLabel / ${extraSegments.joinToString(" / ")}"
+        }
+    }
+
+    fun resolveTreeBaseLabel(context: Context, treeUri: Uri): String {
+        val authority = treeUri.authority.orEmpty()
+        val docName = runCatching { DocumentFile.fromTreeUri(context, treeUri)?.name }.getOrNull()
+
+        if (authority == "com.android.externalstorage.documents") {
+            val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+            val colonIdx = treeDocId.indexOf(':')
+            if (colonIdx >= 0) {
+                val volume = treeDocId.substring(0, colonIdx)
+                val relPath = treeDocId.substring(colonIdx + 1)
+                    .trim('/')
+                    .split('/')
+                    .filter { it.isNotBlank() }
+                    .joinToString(" / ")
+                val rootName = when (volume) {
+                    "primary" -> "Bộ nhớ trong"
+                    "home" -> "Tài liệu"
+                    else -> "Bộ nhớ ngoài ($volume)"
+                }
+                return if (relPath.isNotEmpty()) "$rootName / $relPath" else rootName
+            }
+        }
+
+        val providerName = when {
+            authority.contains("com.google.android.apps.docs", ignoreCase = true) -> "Google Drive"
+            authority.contains("mega", ignoreCase = true) -> "MEGA"
+            authority.contains("nextcloud", ignoreCase = true) -> "Nextcloud"
+            authority.contains("dropbox", ignoreCase = true) -> "Dropbox"
+            authority.contains("onedrive", ignoreCase = true) ||
+                authority.contains("skydrive", ignoreCase = true) -> "OneDrive"
+            authority.contains("downloads", ignoreCase = true) -> "Tải xuống"
+            else -> null
+        }
+
+        return when {
+            providerName != null && !docName.isNullOrBlank() &&
+                !docName.equals(providerName, ignoreCase = true) -> "$providerName / $docName"
+            providerName != null -> providerName
+            !docName.isNullOrBlank() -> docName
+            authority.isNotBlank() -> authority
+            else -> treeUri.toString()
+        }
+    }
+}
+
 private class CountingOutputStream(out: OutputStream) : FilterOutputStream(out) {
     var bytesWritten: Long = 0L
         private set
@@ -152,120 +236,13 @@ class BackupRestoreManager(
         }
         val resolvedFileName = queryDisplayName(destUri) ?: BackupArchiveNaming.suggestBackupFileName()
         try {
-            if (password.size < 6) {
-                throw IllegalArgumentException("Mật khẩu sao lưu phải có ít nhất 6 ký tự.")
-            }
-
-            onProgress(BackupProgressStep.CREATING_SNAPSHOT)
-            val stagedDbFile = File(stagingDir, MementoDatabase.DATABASE_NAME)
-            MementoDatabase.createConsistentSnapshot(context, stagedDbFile)
-            val (snapshotEventCount, snapshotCategoryCount) =
-                MementoDatabase.validateSqliteDatabaseFile(stagedDbFile)
-
-            onProgress(BackupProgressStep.COLLECTING_DATA)
-            val db = databaseProvider()
-            val categories = db.categoryDao().getAllCategoriesOnce()
-            val events = db.eventDao().getAllEventsOnce()
-
-            val categoriesJsonBytes = buildCategoriesJson(categories).toByteArray(Charsets.UTF_8)
-            val attachmentsMetaJson = JSONArray()
-            val uniquePhotos = linkedMapOf<String, PhotoArchiveMeta>()
-
-            events.forEach { event ->
-                event.attachments.forEach { path ->
-                    val file = File(path)
-                    if (!file.exists() || !file.isFile) {
-                        attachmentsMetaJson.put(
-                            JSONObject().apply {
-                                put("eventId", event.id)
-                                put("fileName", file.name)
-                                put("present", false)
-                            }
-                        )
-                    } else {
-                        val meta = uniquePhotos.getOrPut(file.name) {
-                            val sha = file.inputStream().use { MementoCrypto.sha256Hex(it) }
-                            PhotoArchiveMeta(
-                                fileName = file.name,
-                                sourceFile = file,
-                                entryPath = "$PHOTOS_FOLDER/${file.name}",
-                                sha256 = sha,
-                                sizeBytes = file.length()
-                            )
-                        }
-                        attachmentsMetaJson.put(
-                            JSONObject().apply {
-                                put("eventId", event.id)
-                                put("fileName", meta.fileName)
-                                put("entryPath", meta.entryPath)
-                                put("sha256", meta.sha256)
-                                put("sizeBytes", meta.sizeBytes)
-                                put("present", true)
-                            }
-                        )
-                    }
-                }
-            }
-
-            val attachmentsJsonBytes = JSONObject().apply {
-                put("count", attachmentsMetaJson.length())
-                put("items", attachmentsMetaJson)
-            }.toString(2).toByteArray(Charsets.UTF_8)
-
-            val dbSha256 = stagedDbFile.inputStream().use { MementoCrypto.sha256Hex(it) }
-            val categoriesSha256 = MementoCrypto.sha256Hex(categoriesJsonBytes)
-            val attachmentsSha256 = MementoCrypto.sha256Hex(attachmentsJsonBytes)
-            val now = System.currentTimeMillis()
-
-            val manifestJson = JSONObject().apply {
-                put("archiveFormat", ARCHIVE_FORMAT_ID)
-                put("archiveVersion", ARCHIVE_VERSION)
-                put("app", "MEMENTO")
-                put("dbSchemaVersion", MementoDatabase.SCHEMA_VERSION)
-                put("createdAt", now)
-                put("eventCount", snapshotEventCount)
-                put("categoryCount", snapshotCategoryCount)
-                put("attachmentCount", uniquePhotos.size)
-                put("databaseEntry", ENTRY_DATABASE)
-                put("databaseSha256", dbSha256)
-                put("databaseSizeBytes", stagedDbFile.length())
-                put("categoriesEntry", ENTRY_CATEGORIES)
-                put("categoriesSha256", categoriesSha256)
-                put("attachmentsEntry", ENTRY_ATTACHMENTS)
-                put("attachmentsSha256", attachmentsSha256)
-                val photosArray = JSONArray()
-                uniquePhotos.values.forEach { photo ->
-                    photosArray.put(
-                        JSONObject().apply {
-                            put("fileName", photo.fileName)
-                            put("entryPath", photo.entryPath)
-                            put("sha256", photo.sha256)
-                            put("sizeBytes", photo.sizeBytes)
-                        }
-                    )
-                }
-                put("photos", photosArray)
-            }.toString(2).toByteArray(Charsets.UTF_8)
-
-            onProgress(BackupProgressStep.PACKAGING_ARCHIVE)
-            val payloadZip = File(stagingDir, "payload.zip")
-            payloadZip.outputStream().use { zipOut ->
-                ZipOutputStream(zipOut).use { zip ->
-                    writeBytesToZip(zip, ENTRY_MANIFEST, manifestJson)
-                    writeFileToZip(zip, ENTRY_DATABASE, stagedDbFile)
-                    writeBytesToZip(zip, ENTRY_CATEGORIES, categoriesJsonBytes)
-                    writeBytesToZip(zip, ENTRY_ATTACHMENTS, attachmentsJsonBytes)
-                    uniquePhotos.values.forEach { photo ->
-                        writeFileToZip(zip, photo.entryPath, photo.sourceFile)
-                    }
-                }
-            }
+            val preparedPayload = prepareEncryptedPayload(stagingDir, password, onProgress)
 
             onProgress(BackupProgressStep.ENCRYPTING_AND_UPLOADING)
             var encryptedBytesWritten = 0L
             context.contentResolver.openOutputStream(destUri, "wt")?.use { rawOut ->
                 val countingOut = CountingOutputStream(rawOut)
-                payloadZip.inputStream().use { plainIn ->
+                preparedPayload.payloadZip.inputStream().use { plainIn ->
                     MementoCrypto.encryptStream(
                         plaintextInput = plainIn,
                         encryptedOutput = countingOut,
@@ -277,14 +254,14 @@ class BackupRestoreManager(
 
             val finalSize = queryFileSize(destUri) ?: encryptedBytesWritten
             val summary = BackupSummary(
-                eventCount = events.size,
-                categoryCount = categories.size,
-                photoCount = uniquePhotos.size,
+                eventCount = preparedPayload.eventCount,
+                categoryCount = preparedPayload.categoryCount,
+                photoCount = preparedPayload.photoCount,
                 fileName = resolvedFileName,
                 encryptedSizeBytes = finalSize
             )
             preferences.recordBackupHistory(
-                timestamp = now,
+                timestamp = preparedPayload.now,
                 fileName = resolvedFileName,
                 fileSizeBytes = finalSize,
                 status = BackupHistoryStatus.SUCCESS,
@@ -305,6 +282,245 @@ class BackupRestoreManager(
             stagingDir.deleteRecursively()
         }
     }
+
+    suspend fun exportEncryptedBackupToFolder(
+        treeUri: Uri,
+        subfolderPath: String,
+        password: CharArray,
+        isAutoBackup: Boolean = true,
+        onProgress: (BackupProgressStep) -> Unit = {}
+    ): Result<BackupSummary> = withContext(Dispatchers.IO) {
+        val stagingDir = File(context.cacheDir, "autobackup_staging_${UUID.randomUUID()}").apply {
+            mkdirs()
+        }
+        val suggestedFileName = BackupArchiveNaming.suggestBackupFileName()
+        var createdDoc: DocumentFile? = null
+        try {
+            val preparedPayload = prepareEncryptedPayload(stagingDir, password, onProgress)
+
+            onProgress(BackupProgressStep.ENCRYPTING_AND_UPLOADING)
+            val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
+                ?: throw IllegalStateException(
+                    "Không thể truy cập thư mục sao lưu đã cấu hình. Vui lòng chọn lại thư mục."
+                )
+            if (!rootDoc.exists() || !rootDoc.isDirectory) {
+                throw IllegalStateException(
+                    "Thư mục sao lưu không còn tồn tại hoặc đã bị di chuyển."
+                )
+            }
+
+            var targetDir: DocumentFile = rootDoc
+            val segments = BackupFolderPathFormatter.sanitizeSubfolderSegments(subfolderPath)
+            for (segment in segments) {
+                val existing = targetDir.findFile(segment)
+                targetDir = when {
+                    existing != null && existing.isDirectory -> existing
+                    existing != null -> throw IllegalStateException(
+                        "Đã tồn tại tệp trùng tên với thư mục con \"$segment\"."
+                    )
+                    else -> targetDir.createDirectory(segment)
+                        ?: throw IllegalStateException(
+                            "Không thể tạo thư mục con \"$segment\" tại đích lưu trữ đã chọn."
+                        )
+                }
+            }
+
+            if (!targetDir.canWrite()) {
+                throw IllegalStateException(
+                    "Ứng dụng không có quyền ghi vào thư mục sao lưu. Vui lòng cấp lại quyền truy cập."
+                )
+            }
+
+            val destDoc = targetDir.createFile(BackupArchiveNaming.MIME_TYPE_BACKUP, suggestedFileName)
+                ?: targetDir.createFile("application/octet-stream", suggestedFileName)
+                ?: throw IllegalStateException(
+                    "Không thể tạo tệp sao lưu mới trong thư mục đã chọn."
+                )
+            createdDoc = destDoc
+
+            var encryptedBytesWritten = 0L
+            val outputStream = runCatching {
+                context.contentResolver.openOutputStream(destDoc.uri, "wt")
+            }.getOrNull() ?: context.contentResolver.openOutputStream(destDoc.uri, "w")
+                ?: throw IllegalStateException("Không thể mở luồng ghi tệp tại thư mục đã chọn.")
+
+            outputStream.use { rawOut ->
+                val countingOut = CountingOutputStream(rawOut)
+                preparedPayload.payloadZip.inputStream().use { plainIn ->
+                    MementoCrypto.encryptStream(
+                        plaintextInput = plainIn,
+                        encryptedOutput = countingOut,
+                        password = password
+                    )
+                }
+                encryptedBytesWritten = countingOut.bytesWritten
+            }
+
+            val actualFileName = destDoc.name ?: suggestedFileName
+            val finalSize = queryFileSize(destDoc.uri)?.takeIf { it > 0L } ?: encryptedBytesWritten
+            val summary = BackupSummary(
+                eventCount = preparedPayload.eventCount,
+                categoryCount = preparedPayload.categoryCount,
+                photoCount = preparedPayload.photoCount,
+                fileName = actualFileName,
+                encryptedSizeBytes = finalSize
+            )
+            val prefix = if (isAutoBackup) "[Tự động] " else ""
+            preferences.recordBackupHistory(
+                timestamp = preparedPayload.now,
+                fileName = actualFileName,
+                fileSizeBytes = finalSize,
+                status = BackupHistoryStatus.SUCCESS,
+                message = "$prefix${summary.eventCount} sự kiện • ${summary.categoryCount} danh mục • ${summary.photoCount} ảnh"
+            )
+            Result.success(summary)
+        } catch (e: Exception) {
+            runCatching { createdDoc?.delete() }
+            val prefix = if (isAutoBackup) "[Tự động] " else ""
+            preferences.recordBackupHistory(
+                timestamp = System.currentTimeMillis(),
+                fileName = suggestedFileName,
+                fileSizeBytes = null,
+                status = BackupHistoryStatus.FAILURE,
+                message = "$prefix${e.localizedMessage ?: "Sao lưu thất bại"}"
+            )
+            Result.failure(e)
+        } finally {
+            Arrays.fill(password, '\u0000')
+            stagingDir.deleteRecursively()
+        }
+    }
+
+    private suspend fun prepareEncryptedPayload(
+        stagingDir: File,
+        password: CharArray,
+        onProgress: (BackupProgressStep) -> Unit
+    ): PreparedEncryptedPayload {
+        if (password.size < 6) {
+            throw IllegalArgumentException("Mật khẩu sao lưu phải có ít nhất 6 ký tự.")
+        }
+
+        onProgress(BackupProgressStep.CREATING_SNAPSHOT)
+        val stagedDbFile = File(stagingDir, MementoDatabase.DATABASE_NAME)
+        MementoDatabase.createConsistentSnapshot(context, stagedDbFile)
+        val (snapshotEventCount, snapshotCategoryCount) =
+            MementoDatabase.validateSqliteDatabaseFile(stagedDbFile)
+
+        onProgress(BackupProgressStep.COLLECTING_DATA)
+        val db = databaseProvider()
+        val categories = db.categoryDao().getAllCategoriesOnce()
+        val events = db.eventDao().getAllEventsOnce()
+
+        val categoriesJsonBytes = buildCategoriesJson(categories).toByteArray(Charsets.UTF_8)
+        val attachmentsMetaJson = JSONArray()
+        val uniquePhotos = linkedMapOf<String, PhotoArchiveMeta>()
+
+        events.forEach { event ->
+            event.attachments.forEach { path ->
+                val file = File(path)
+                if (!file.exists() || !file.isFile) {
+                    attachmentsMetaJson.put(
+                        JSONObject().apply {
+                            put("eventId", event.id)
+                            put("fileName", file.name)
+                            put("present", false)
+                        }
+                    )
+                } else {
+                    val meta = uniquePhotos.getOrPut(file.name) {
+                        val sha = file.inputStream().use { MementoCrypto.sha256Hex(it) }
+                        PhotoArchiveMeta(
+                            fileName = file.name,
+                            sourceFile = file,
+                            entryPath = "$PHOTOS_FOLDER/${file.name}",
+                            sha256 = sha,
+                            sizeBytes = file.length()
+                        )
+                    }
+                    attachmentsMetaJson.put(
+                        JSONObject().apply {
+                            put("eventId", event.id)
+                            put("fileName", meta.fileName)
+                            put("entryPath", meta.entryPath)
+                            put("sha256", meta.sha256)
+                            put("sizeBytes", meta.sizeBytes)
+                            put("present", true)
+                        }
+                    )
+                }
+            }
+        }
+
+        val attachmentsJsonBytes = JSONObject().apply {
+            put("count", attachmentsMetaJson.length())
+            put("items", attachmentsMetaJson)
+        }.toString(2).toByteArray(Charsets.UTF_8)
+
+        val dbSha256 = stagedDbFile.inputStream().use { MementoCrypto.sha256Hex(it) }
+        val categoriesSha256 = MementoCrypto.sha256Hex(categoriesJsonBytes)
+        val attachmentsSha256 = MementoCrypto.sha256Hex(attachmentsJsonBytes)
+        val now = System.currentTimeMillis()
+
+        val manifestJson = JSONObject().apply {
+            put("archiveFormat", ARCHIVE_FORMAT_ID)
+            put("archiveVersion", ARCHIVE_VERSION)
+            put("app", "MEMENTO")
+            put("dbSchemaVersion", MementoDatabase.SCHEMA_VERSION)
+            put("createdAt", now)
+            put("eventCount", snapshotEventCount)
+            put("categoryCount", snapshotCategoryCount)
+            put("attachmentCount", uniquePhotos.size)
+            put("databaseEntry", ENTRY_DATABASE)
+            put("databaseSha256", dbSha256)
+            put("databaseSizeBytes", stagedDbFile.length())
+            put("categoriesEntry", ENTRY_CATEGORIES)
+            put("categoriesSha256", categoriesSha256)
+            put("attachmentsEntry", ENTRY_ATTACHMENTS)
+            put("attachmentsSha256", attachmentsSha256)
+            val photosArray = JSONArray()
+            uniquePhotos.values.forEach { photo ->
+                photosArray.put(
+                    JSONObject().apply {
+                        put("fileName", photo.fileName)
+                        put("entryPath", photo.entryPath)
+                        put("sha256", photo.sha256)
+                        put("sizeBytes", photo.sizeBytes)
+                    }
+                )
+            }
+            put("photos", photosArray)
+        }.toString(2).toByteArray(Charsets.UTF_8)
+
+        onProgress(BackupProgressStep.PACKAGING_ARCHIVE)
+        val payloadZip = File(stagingDir, "payload.zip")
+        payloadZip.outputStream().use { zipOut ->
+            ZipOutputStream(zipOut).use { zip ->
+                writeBytesToZip(zip, ENTRY_MANIFEST, manifestJson)
+                writeFileToZip(zip, ENTRY_DATABASE, stagedDbFile)
+                writeBytesToZip(zip, ENTRY_CATEGORIES, categoriesJsonBytes)
+                writeBytesToZip(zip, ENTRY_ATTACHMENTS, attachmentsJsonBytes)
+                uniquePhotos.values.forEach { photo ->
+                    writeFileToZip(zip, photo.entryPath, photo.sourceFile)
+                }
+            }
+        }
+
+        return PreparedEncryptedPayload(
+            payloadZip = payloadZip,
+            eventCount = events.size,
+            categoryCount = categories.size,
+            photoCount = uniquePhotos.size,
+            now = now
+        )
+    }
+
+    private data class PreparedEncryptedPayload(
+        val payloadZip: File,
+        val eventCount: Int,
+        val categoryCount: Int,
+        val photoCount: Int,
+        val now: Long
+    )
 
     suspend fun inspectBackupFile(sourceUri: Uri): Result<BackupFileInspection> = withContext(Dispatchers.IO) {
         try {

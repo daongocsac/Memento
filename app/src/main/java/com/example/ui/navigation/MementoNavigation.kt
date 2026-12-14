@@ -335,11 +335,14 @@ fun MementoAppShell(
                     }
 
                     composable(MementoRoutes.BACKUP_RESTORE) {
+                        val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
                         val vm: BackupRestoreViewModel = viewModel(
                             factory = BackupRestoreViewModel.Factory(
+                                appContext = context,
                                 repository = appContainer.repository,
                                 preferences = appContainer.preferences,
-                                backupRestoreManager = appContainer.backupRestoreManager
+                                backupRestoreManager = appContainer.backupRestoreManager,
+                                monthlyBackupScheduler = appContainer.monthlyBackupScheduler
                             )
                         )
                         BackupRestoreScreen(

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
 
@@ -42,6 +43,27 @@ data class BackupHistoryState(
     val message: String? = null
 )
 
+data class AutoBackupSettingsState(
+    val isEnabled: Boolean = false,
+    val treeUriString: String? = null,
+    val folderDisplayPath: String? = null,
+    val subfolderPath: String = DEFAULT_AUTO_BACKUP_SUBFOLDER,
+    val hasStoredPassword: Boolean = false,
+    val requireNetwork: Boolean = true,
+    val lastRunMonthKey: String? = null,
+    val lastRunTimestamp: Long? = null,
+    val lastRunFileName: String? = null,
+    val lastRunStatus: BackupHistoryStatus = BackupHistoryStatus.NONE,
+    val lastRunMessage: String? = null
+) {
+    val isReadyToRun: Boolean
+        get() = !treeUriString.isNullOrBlank() && hasStoredPassword
+
+    companion object {
+        const val DEFAULT_AUTO_BACKUP_SUBFOLDER = "MEMENTO Backups"
+    }
+}
+
 data class AppSettingsState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val isPinLockEnabled: Boolean = false,
@@ -53,12 +75,14 @@ data class AppSettingsState(
     val isScreenPrivacyEnabled: Boolean = false,
     val isPhotoOptimizationEnabled: Boolean = true,
     val lastBackupTimestamp: Long? = null,
-    val backupHistory: BackupHistoryState = BackupHistoryState()
+    val backupHistory: BackupHistoryState = BackupHistoryState(),
+    val autoBackup: AutoBackupSettingsState = AutoBackupSettingsState()
 )
 
 class MementoPreferences(
     private val context: Context,
-    private val pinSecurityManager: PinSecurityManager = PinSecurityManager()
+    private val pinSecurityManager: PinSecurityManager = PinSecurityManager(),
+    private val autoBackupSecretManager: AutoBackupSecretManager = AutoBackupSecretManager()
 ) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -75,6 +99,18 @@ class MementoPreferences(
         val LAST_BACKUP_SIZE = longPreferencesKey("last_backup_size")
         val LAST_BACKUP_STATUS = stringPreferencesKey("last_backup_status")
         val LAST_BACKUP_MESSAGE = stringPreferencesKey("last_backup_message")
+
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val AUTO_BACKUP_TREE_URI = stringPreferencesKey("auto_backup_tree_uri")
+        val AUTO_BACKUP_FOLDER_LABEL = stringPreferencesKey("auto_backup_folder_label")
+        val AUTO_BACKUP_SUBFOLDER = stringPreferencesKey("auto_backup_subfolder")
+        val AUTO_BACKUP_PASSWORD_BLOB = stringPreferencesKey("auto_backup_password_blob")
+        val AUTO_BACKUP_REQUIRE_NETWORK = booleanPreferencesKey("auto_backup_require_network")
+        val AUTO_BACKUP_LAST_MONTH = stringPreferencesKey("auto_backup_last_month")
+        val AUTO_BACKUP_LAST_AT = longPreferencesKey("auto_backup_last_at")
+        val AUTO_BACKUP_LAST_FILENAME = stringPreferencesKey("auto_backup_last_filename")
+        val AUTO_BACKUP_LAST_STATUS = stringPreferencesKey("auto_backup_last_status")
+        val AUTO_BACKUP_LAST_MESSAGE = stringPreferencesKey("auto_backup_last_message")
     }
 
     val settingsFlow: Flow<AppSettingsState> = context.mementoDataStore.data.map { prefs ->
@@ -96,6 +132,14 @@ class MementoPreferences(
         val status = BackupHistoryStatus.entries.firstOrNull { it.name == statusStr }
             ?: if (lastBackupAt != null) BackupHistoryStatus.SUCCESS else BackupHistoryStatus.NONE
 
+        val autoTreeUri = prefs[Keys.AUTO_BACKUP_TREE_URI]
+        val autoPasswordBlob = prefs[Keys.AUTO_BACKUP_PASSWORD_BLOB]
+        val autoHasPassword = !autoPasswordBlob.isNullOrBlank()
+        val autoLastAt = prefs[Keys.AUTO_BACKUP_LAST_AT]
+        val autoStatusStr = prefs[Keys.AUTO_BACKUP_LAST_STATUS]
+        val autoStatus = BackupHistoryStatus.entries.firstOrNull { it.name == autoStatusStr }
+            ?: if (autoLastAt != null) BackupHistoryStatus.SUCCESS else BackupHistoryStatus.NONE
+
         AppSettingsState(
             themeMode = themeMode,
             isPinLockEnabled = lockEnabled,
@@ -113,6 +157,20 @@ class MementoPreferences(
                 fileSizeBytes = prefs[Keys.LAST_BACKUP_SIZE],
                 status = status,
                 message = prefs[Keys.LAST_BACKUP_MESSAGE]
+            ),
+            autoBackup = AutoBackupSettingsState(
+                isEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: false,
+                treeUriString = autoTreeUri,
+                folderDisplayPath = prefs[Keys.AUTO_BACKUP_FOLDER_LABEL],
+                subfolderPath = prefs[Keys.AUTO_BACKUP_SUBFOLDER]
+                    ?: AutoBackupSettingsState.DEFAULT_AUTO_BACKUP_SUBFOLDER,
+                hasStoredPassword = autoHasPassword,
+                requireNetwork = prefs[Keys.AUTO_BACKUP_REQUIRE_NETWORK] ?: true,
+                lastRunMonthKey = prefs[Keys.AUTO_BACKUP_LAST_MONTH],
+                lastRunTimestamp = autoLastAt,
+                lastRunFileName = prefs[Keys.AUTO_BACKUP_LAST_FILENAME],
+                lastRunStatus = autoStatus,
+                lastRunMessage = prefs[Keys.AUTO_BACKUP_LAST_MESSAGE]
             )
         )
     }
@@ -164,6 +222,84 @@ class MementoPreferences(
     suspend fun setPhotoOptimizationEnabled(enabled: Boolean) {
         context.mementoDataStore.edit { prefs ->
             prefs[Keys.PHOTO_OPTIMIZATION_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setAutoBackupFolder(treeUriString: String, displayPath: String) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_TREE_URI] = treeUriString
+            prefs[Keys.AUTO_BACKUP_FOLDER_LABEL] = displayPath
+        }
+    }
+
+    suspend fun clearAutoBackupFolder() {
+        context.mementoDataStore.edit { prefs ->
+            prefs.remove(Keys.AUTO_BACKUP_TREE_URI)
+            prefs.remove(Keys.AUTO_BACKUP_FOLDER_LABEL)
+            prefs[Keys.AUTO_BACKUP_ENABLED] = false
+        }
+    }
+
+    suspend fun setAutoBackupSubfolder(subfolderPath: String) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_SUBFOLDER] = subfolderPath
+        }
+    }
+
+    suspend fun setAutoBackupRequireNetwork(requireNetwork: Boolean) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_REQUIRE_NETWORK] = requireNetwork
+        }
+    }
+
+    suspend fun setAutoBackupPassword(password: CharArray) {
+        val sealedBlob = autoBackupSecretManager.sealPassword(password)
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_PASSWORD_BLOB] = sealedBlob
+        }
+    }
+
+    suspend fun clearAutoBackupPassword() {
+        context.mementoDataStore.edit { prefs ->
+            prefs.remove(Keys.AUTO_BACKUP_PASSWORD_BLOB)
+            prefs[Keys.AUTO_BACKUP_ENABLED] = false
+        }
+    }
+
+    suspend fun readAutoBackupPasswordChars(): CharArray? {
+        val blob = context.mementoDataStore.data.first()[Keys.AUTO_BACKUP_PASSWORD_BLOB]
+        return autoBackupSecretManager.unsealPassword(blob)
+    }
+
+    suspend fun recordAutoBackupResult(
+        timestamp: Long,
+        monthKey: String?,
+        fileName: String?,
+        status: BackupHistoryStatus,
+        message: String?
+    ) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.AUTO_BACKUP_LAST_AT] = timestamp
+            if (status == BackupHistoryStatus.SUCCESS && !monthKey.isNullOrBlank()) {
+                prefs[Keys.AUTO_BACKUP_LAST_MONTH] = monthKey
+            }
+            if (fileName != null) {
+                prefs[Keys.AUTO_BACKUP_LAST_FILENAME] = fileName
+            } else {
+                prefs.remove(Keys.AUTO_BACKUP_LAST_FILENAME)
+            }
+            prefs[Keys.AUTO_BACKUP_LAST_STATUS] = status.name
+            if (message != null) {
+                prefs[Keys.AUTO_BACKUP_LAST_MESSAGE] = message
+            } else {
+                prefs.remove(Keys.AUTO_BACKUP_LAST_MESSAGE)
+            }
         }
     }
 

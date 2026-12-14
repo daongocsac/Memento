@@ -1,10 +1,13 @@
 package com.example
 
+import com.example.data.preferences.AutoBackupSecretManager
 import com.example.data.preferences.AutoLockTimeout
 import com.example.data.preferences.PinKeystoreBridge
 import com.example.data.preferences.PinSecurityManager
 import com.example.security.AppLockController
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -176,5 +179,28 @@ class MementoSecurityUnitTest {
         fakeClockMs += 500L
         controller.onAppForegrounded(isPinLockEnabled = true, timeout = AutoLockTimeout.IMMEDIATE)
         assertFalse(controller.isUnlocked.value)
+    }
+
+    @Test
+    fun autoBackupSecretManager_sealsAndUnsealsPasswordsAndRejectsCorruptedBlobs() {
+        val manager = AutoBackupSecretManager(keystoreBridge = InMemoryAesKeystoreBridge())
+        val original = "MậtKhẩu@2026!".toCharArray()
+        val sealedBlob = manager.sealPassword(original.copyOf())
+
+        val unsealed = manager.unsealPassword(sealedBlob)
+        assertArrayEquals(original, unsealed)
+
+        // Tampered / invalid blobs fail closed with null
+        val tampered = sealedBlob.dropLast(4) + "abcd"
+        assertNull(manager.unsealPassword(tampered))
+        assertNull(manager.unsealPassword("not-valid-hex"))
+        assertNull(manager.unsealPassword(null))
+
+        try {
+            manager.sealPassword("12345".toCharArray())
+            fail("Expected IllegalArgumentException for password shorter than 6 chars")
+        } catch (_: IllegalArgumentException) {
+            // Expected
+        }
     }
 }

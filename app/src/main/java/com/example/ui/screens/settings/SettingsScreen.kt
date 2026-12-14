@@ -145,13 +145,21 @@ fun SettingsScreen(
                 item(key = "section_backup") {
                     SettingsGroupCard(title = "Dữ liệu & Sao lưu") {
                         val history = uiState.settings.backupHistory
+                        val auto = uiState.settings.autoBackup
+                        val autoSuffix = if (auto.isEnabled && auto.isReadyToRun) {
+                            " • Tự động cuối tháng: Đang bật"
+                        } else {
+                            ""
+                        }
                         val lastBackupText = when {
                             history.timestamp != null && history.status == BackupHistoryStatus.SUCCESS ->
-                                "Lần cuối: ${VietnameseDateTimeUtils.formatInstantDateTime(history.timestamp)} • ${history.status.labelVi}"
+                                "Lần cuối: ${VietnameseDateTimeUtils.formatInstantDateTime(history.timestamp)} • ${history.status.labelVi}$autoSuffix"
                             history.timestamp != null && history.status == BackupHistoryStatus.FAILURE ->
-                                "Lần thử cuối thất bại: ${VietnameseDateTimeUtils.formatInstantDateTime(history.timestamp)}"
+                                "Lần thử cuối thất bại: ${VietnameseDateTimeUtils.formatInstantDateTime(history.timestamp)}$autoSuffix"
+                            auto.isEnabled && auto.isReadyToRun ->
+                                "Tự động sao lưu cuối tháng đang bật (${auto.folderDisplayPath ?: "đã chọn thư mục"})"
                             else ->
-                                "Sao lưu mã hóa AES-256 & phục hồi thủ công qua Google Drive"
+                                "Sao lưu mã hóa AES-256 & tự động cuối tháng lên Drive / MEGA"
                         }
 
                         SettingsActionRow(

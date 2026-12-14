@@ -1,6 +1,10 @@
 package com.example.ui.screens.backup
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,13 +30,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -49,6 +60,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,6 +72,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +80,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.preferences.BackupHistoryStatus
@@ -84,11 +98,20 @@ fun BackupRestoreScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var backupPassword by remember { mutableStateOf("") }
     var confirmBackupPassword by remember { mutableStateOf("") }
     var showBackupPasswords by remember { mutableStateOf(false) }
     var passwordFieldError by remember { mutableStateOf<String?>(null) }
+    var showAutoBackupPasswordDialog by remember { mutableStateOf(false) }
+    var showClearAutoBackupConfirm by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        viewModel.onToggleAutoBackup(true)
+    }
 
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(BackupArchiveNaming.MIME_TYPE_BACKUP)
@@ -108,6 +131,14 @@ fun BackupRestoreScreen(
     ) { sourceUri ->
         if (sourceUri != null) {
             viewModel.onBackupFileSelectedForRestore(sourceUri)
+        }
+    }
+
+    val openAutoBackupFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.onAutoBackupFolderSelected(treeUri)
         }
     }
 
@@ -279,7 +310,46 @@ fun BackupRestoreScreen(
                     LastBackupHistoryCard(uiState = uiState)
                 }
 
-                // 2. Mật khẩu sao lưu & Sao lưu lên Google Drive
+                // 2. Tự động sao lưu hàng tháng (ngày cuối tháng)
+                item(key = "monthly_auto_backup_card") {
+                    MonthlyAutoBackupCard(
+                        uiState = uiState,
+                        onToggleEnabled = { enable ->
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                val hasNotifPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (!hasNotifPerm && uiState.autoBackup.isReadyToRun) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    return@MonthlyAutoBackupCard
+                                }
+                            }
+                            viewModel.onToggleAutoBackup(enable)
+                        },
+                        onPickFolderClick = {
+                            onSuppressNextAutoLock()
+                            try {
+                                val initialUri = uiState.autoBackup.treeUriString?.let {
+                                    runCatching { Uri.parse(it) }.getOrNull()
+                                }
+                                openAutoBackupFolderLauncher.launch(initialUri)
+                            } catch (_: ActivityNotFoundException) {
+                                viewModel.showErrorBanner(
+                                    title = "Không mở được trình chọn thư mục",
+                                    message = "Thiết bị không có trình quản lý tệp SAF khả dụng để chọn thư mục."
+                                )
+                            }
+                        },
+                        onSaveSubfolder = { path -> viewModel.onSaveAutoBackupSubfolder(path) },
+                        onOpenPasswordDialog = { showAutoBackupPasswordDialog = true },
+                        onToggleRequireNetwork = viewModel::onToggleAutoBackupRequireNetwork,
+                        onRunAutoBackupNow = viewModel::onRunAutoBackupNow,
+                        onRequestClearConfig = { showClearAutoBackupConfirm = true }
+                    )
+                }
+
+                // 3. Mật khẩu sao lưu & Sao lưu thủ công lên Google Drive
                 item(key = "backup_action_card") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -602,7 +672,7 @@ fun BackupRestoreScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "MEMENTO lưu toàn bộ nhật ký và ảnh ngoại tuyến trên máy. Google Drive chỉ được truy cập thủ công qua trình chọn tệp hệ thống (SAF), không đồng bộ ngầm và không lưu mật khẩu.",
+                                text = "MEMENTO lưu toàn bộ nhật ký và ảnh ngoại tuyến trên máy. Quyền truy cập thư mục Google Drive, MEGA hoặc bộ nhớ chỉ được cấp thông qua trình chọn tệp hệ thống (SAF); khi bật sao lưu tự động, mật khẩu mã hóa được bảo vệ riêng trong Android Keystore.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -615,6 +685,44 @@ fun BackupRestoreScreen(
                 }
             }
         }
+    }
+
+    if (showAutoBackupPasswordDialog) {
+        AutoBackupPasswordDialog(
+            hasExistingPassword = uiState.autoBackup.hasStoredPassword,
+            onDismiss = { showAutoBackupPasswordDialog = false },
+            onConfirm = { password ->
+                showAutoBackupPasswordDialog = false
+                viewModel.onSaveAutoBackupPassword(password)
+            }
+        )
+    }
+
+    if (showClearAutoBackupConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearAutoBackupConfirm = false },
+            title = { Text("Xóa cấu hình tự động sao lưu?") },
+            text = {
+                Text(
+                    "Lịch sao lưu vào ngày cuối tháng sẽ bị hủy, đường dẫn thư mục đã chọn và mật khẩu lưu trong Android Keystore sẽ bị xóa. Các tệp .memento đã tạo trước đó vẫn được giữ nguyên."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearAutoBackupConfirm = false
+                        viewModel.onClearAutoBackupConfig()
+                    }
+                ) {
+                    Text("Xóa cấu hình", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearAutoBackupConfirm = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     // Dialog 1: Enter backup password to decrypt & verify archive
@@ -943,4 +1051,529 @@ private fun evaluatePasswordStrength(password: String): Pair<String, androidx.co
         score <= 3 -> "Trung bình" to MaterialTheme.colorScheme.tertiary
         else -> "Mạnh" to MaterialTheme.colorScheme.primary
     }
+}
+
+@Composable
+private fun MonthlyAutoBackupCard(
+    uiState: BackupRestoreUiState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onPickFolderClick: () -> Unit,
+    onSaveSubfolder: (String) -> String?,
+    onOpenPasswordDialog: () -> Unit,
+    onToggleRequireNetwork: (Boolean) -> Unit,
+    onRunAutoBackupNow: () -> Unit,
+    onRequestClearConfig: () -> Unit
+) {
+    val auto = uiState.autoBackup
+    var subfolderDraft by remember(auto.subfolderPath) { mutableStateOf(auto.subfolderPath) }
+    var subfolderError by remember { mutableStateOf<String?>(null) }
+    val hasUnsavedSubfolder = subfolderDraft.trim() != auto.subfolderPath
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("monthly_auto_backup_card"),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (auto.isEnabled) 1.25.dp else 1.dp,
+            color = if (auto.isEnabled) {
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.75f),
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoMode,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tự động sao lưu cuối tháng",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (auto.isEnabled) {
+                            "Đang bật • Tự chạy vào ngày cuối cùng của tháng"
+                        } else {
+                            "Chưa bật • Gửi tệp .memento vào thư mục đã chọn"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (auto.isEnabled) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                Switch(
+                    checked = auto.isEnabled,
+                    onCheckedChange = onToggleEnabled,
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.testTag("auto_backup_switch")
+                )
+            }
+
+            // Schedule preview banner
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Lịch định kỳ: Ngày cuối cùng mỗi tháng (21:00)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val nextTimeText = uiState.nextAutoBackupTimeMillis?.let {
+                            "Lần sao lưu kế tiếp: ${VietnameseDateTimeUtils.formatInstantDateTime(it)}"
+                        } ?: "Tự động điều chỉnh theo tháng 28, 29, 30 hoặc 31 ngày."
+                        Text(
+                            text = nextTimeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 1. Target storage folder picker (Google Drive / MEGA / sync folder)
+            Text(
+                text = "1. Đường dẫn thư mục lưu trữ",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = if (uiState.resolvedAutoBackupDisplayPath != null) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = uiState.resolvedAutoBackupDisplayPath
+                                ?: "Chưa chọn thư mục đích",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (!auto.treeUriString.isNullOrBlank()) {
+                        Text(
+                            text = if (uiState.hasFolderWritePermission) {
+                                "Trạng thái quyền: Hợp lệ (đã cấp quyền ghi lâu dài)"
+                            } else {
+                                "Trạng thái quyền: Cần chọn lại để cấp quyền ghi"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (uiState.hasFolderWritePermission) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                    }
+                }
+            }
+
+            OutlinedButton(
+                onClick = onPickFolderClick,
+                enabled = !uiState.isBusy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("auto_backup_pick_folder_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CreateNewFolder,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = if (auto.treeUriString == null) {
+                        "Chọn thư mục (Google Drive / MEGA / Máy)"
+                    } else {
+                        "Đổi thư mục lưu trữ khác"
+                    }
+                )
+            }
+
+            // Optional custom subfolder path inside the selected tree URI
+            OutlinedTextField(
+                value = subfolderDraft,
+                onValueChange = {
+                    subfolderDraft = it
+                    subfolderError = null
+                },
+                label = { Text("Thư mục con tùy chỉnh (ví dụ: MEMENTO Backups hoặc NhatKy/2026)") },
+                placeholder = { Text("Để trống nếu lưu thẳng vào thư mục đã chọn") },
+                singleLine = true,
+                enabled = !uiState.isBusy,
+                isError = subfolderError != null,
+                trailingIcon = {
+                    if (hasUnsavedSubfolder) {
+                        TextButton(
+                            onClick = {
+                                val err = onSaveSubfolder(subfolderDraft)
+                                subfolderError = err
+                            },
+                            modifier = Modifier.testTag("auto_backup_save_subfolder_button")
+                        ) {
+                            Text("Lưu")
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auto_backup_subfolder_input")
+            )
+
+            if (subfolderError != null) {
+                Text(
+                    text = subfolderError!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Text(
+                text = "Gợi ý: Bạn có thể chọn trực tiếp thư mục trong Google Drive, MEGA, Nextcloud hoặc thư mục đồng bộ đám mây trên máy. Khi đổi dịch vụ đám mây sau này, chỉ cần chọn lại thư mục mới.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 2. Encryption password for unattended backups
+            Text(
+                text = "2. Mật khẩu mã hóa tự động",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    tint = if (auto.hasStoredPassword) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = if (auto.hasStoredPassword) {
+                        "Đã thiết lập (lưu an toàn trong Android Keystore)"
+                    } else {
+                        "Chưa thiết lập mật khẩu sao lưu tự động"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (auto.hasStoredPassword) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedButton(
+                    onClick = onOpenPasswordDialog,
+                    enabled = !uiState.isBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("auto_backup_password_button")
+                ) {
+                    Text(if (auto.hasStoredPassword) "Đổi mật khẩu" else "Đặt mật khẩu")
+                }
+            }
+
+            // Network constraint toggle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Chỉ tự động sao lưu khi có kết nối mạng",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "Khuyên bật khi đích lưu là Google Drive hoặc MEGA; tắt nếu sao lưu ra thư mục nội bộ.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = auto.requireNetwork,
+                    onCheckedChange = onToggleRequireNetwork,
+                    enabled = !uiState.isBusy,
+                    modifier = Modifier.testTag("auto_backup_network_switch")
+                )
+            }
+
+            // Last auto-backup status
+            if (auto.lastRunTimestamp != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Lần chạy tự động gần nhất: ${auto.lastRunStatus.labelVi}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (auto.lastRunStatus == BackupHistoryStatus.SUCCESS) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                        Text(
+                            text = VietnameseDateTimeUtils.formatInstantDateTime(auto.lastRunTimestamp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        auto.lastRunMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Test now + clear buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onRunAutoBackupNow,
+                    enabled = !uiState.isBusy && auto.isReadyToRun,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("auto_backup_run_now_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text("Sao lưu thử ngay")
+                }
+
+                if (auto.treeUriString != null || auto.hasStoredPassword) {
+                    OutlinedButton(
+                        onClick = onRequestClearConfig,
+                        enabled = !uiState.isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("auto_backup_clear_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Xóa cấu hình tự động sao lưu",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoBackupPasswordDialog(
+    hasExistingPassword: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (hasExistingPassword) {
+                    "Đổi mật khẩu sao lưu tự động"
+                } else {
+                    "Đặt mật khẩu sao lưu tự động"
+                },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Mật khẩu này dùng để mã hóa các tệp .memento tự động tạo vào ngày cuối tháng. Hãy ghi nhớ kỹ để mở khóa bản sao lưu khi cần phục hồi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        errorText = null
+                    },
+                    label = { Text("Mật khẩu (tối thiểu 6 ký tự)") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { showPassword = !showPassword }) {
+                            Icon(
+                                imageVector = if (showPassword) {
+                                    Icons.Rounded.VisibilityOff
+                                } else {
+                                    Icons.Rounded.Visibility
+                                },
+                                contentDescription = if (showPassword) "Ẩn mật khẩu" else "Hiện mật khẩu"
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auto_backup_password_dialog_input")
+                )
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = {
+                        confirmPassword = it
+                        errorText = null
+                    },
+                    label = { Text("Xác nhận mật khẩu") },
+                    singleLine = true,
+                    visualTransformation = if (showPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auto_backup_confirm_password_dialog_input")
+                )
+                if (password.isNotEmpty()) {
+                    val (strengthText, strengthColor) = evaluatePasswordStrength(password)
+                    Text(
+                        text = "Độ mạnh mật khẩu: $strengthText",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = strengthColor
+                    )
+                }
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        password.length < 6 -> errorText = "Mật khẩu phải có ít nhất 6 ký tự."
+                        password != confirmPassword -> errorText = "Mật khẩu xác nhận không khớp."
+                        else -> onConfirm(password)
+                    }
+                },
+                modifier = Modifier.testTag("auto_backup_password_save_button")
+            ) {
+                Text("Lưu mật khẩu")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
 }

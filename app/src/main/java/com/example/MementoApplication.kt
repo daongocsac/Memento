@@ -5,6 +5,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.withTransaction
+import com.example.data.backup.MonthlyBackupScheduler
 import com.example.data.local.MementoDatabase
 import com.example.data.preferences.MementoPreferences
 import com.example.data.repository.MementoRepository
@@ -23,6 +24,7 @@ class AppContainer(application: Application) {
     val mediaStorageManager: MediaStorageManager = MediaStorageManager(application)
     val preferences: MementoPreferences = MementoPreferences(application)
     val appLockController: AppLockController = AppLockController()
+    val monthlyBackupScheduler: MonthlyBackupScheduler = MonthlyBackupScheduler(application)
     val repository: MementoRepository = MementoRepository(
         eventDaoProvider = { databaseProvider().eventDao() },
         categoryDaoProvider = { databaseProvider().categoryDao() },
@@ -53,6 +55,13 @@ class MementoApplication : Application() {
         container = AppContainer(this)
         appScope.launch {
             container.repository.ensureDefaultCategories()
+            val settings = container.preferences.settingsFlow.first()
+            if (settings.autoBackup.isEnabled && settings.autoBackup.isReadyToRun) {
+                container.monthlyBackupScheduler.syncSchedule(
+                    settings = settings.autoBackup,
+                    replaceExisting = false
+                )
+            }
         }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(
