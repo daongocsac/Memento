@@ -131,12 +131,21 @@ class MementoRepository(
                 categoryId = categoryId,
                 importance = importance,
                 attachments = attachments,
-                searchableDate = VietnameseDateTimeUtils.formatDateDdMmYyyy(eventDate)
+                searchableDate = VietnameseDateTimeUtils.formatDateDdMmYyyy(eventDate),
+                completedAt = existing.completedAt
             )
             eventDaoProvider().updateEvent(updated)
         }
         if (removedPhotos.isNotEmpty()) {
             mediaStorageManager.deleteFiles(removedPhotos)
+        }
+    }
+
+    suspend fun setEventCompletion(event: EventEntity, completedAt: Long?) {
+        transactionRunner {
+            eventDaoProvider().updateEvent(
+                event.copy(completedAt = completedAt)
+            )
         }
     }
 
@@ -147,8 +156,8 @@ class MementoRepository(
         mediaStorageManager.deleteFiles(event.attachments)
     }
 
-    suspend fun copyPickedPhotos(uris: List<Uri>): List<String> {
-        return mediaStorageManager.copyUrisToInternalStorage(uris)
+    suspend fun copyPickedPhotos(uris: List<Uri>, optimize: Boolean = true): List<String> {
+        return mediaStorageManager.copyUrisToInternalStorage(uris, optimize = optimize)
     }
 
     suspend fun deleteUnusedTempPhotos(paths: List<String>) {

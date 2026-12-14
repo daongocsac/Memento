@@ -34,6 +34,14 @@ class EventDetailViewModel(
             initialValue = EventDetailUiState(isLoading = true)
         )
 
+    fun toggleCompleted(completed: Boolean) {
+        val event = uiState.value.eventWithCategory?.event ?: return
+        viewModelScope.launch {
+            val timestamp = if (completed) System.currentTimeMillis() else null
+            repository.setEventCompletion(event, timestamp)
+        }
+    }
+
     fun deleteEvent(onDeleted: () -> Unit) {
         val event = uiState.value.eventWithCategory?.event ?: return
         viewModelScope.launch {

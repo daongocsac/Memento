@@ -45,6 +45,7 @@
     <string name="detail_title">Chi tiết sự kiện</string>
     <string name="detail_recorded_at">Ngày ghi nhận</string>
     <string name="detail_updated_at">Cập nhật lần cuối</string>
+    <string name="detail_completed_at">Ngày hoàn thành</string>
     <string name="detail_event_date">Ngày diễn ra</string>
     <string name="detail_delete_confirm_title">Xóa sự kiện này?</string>
     <string name="detail_delete_confirm_msg">Hành động này sẽ xóa vĩnh viễn sự kiện và ảnh đính kèm khỏi nhật ký của bạn.</string>

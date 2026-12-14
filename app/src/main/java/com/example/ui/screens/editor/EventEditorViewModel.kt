@@ -10,12 +10,14 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.data.local.CategoryEntity
 import com.example.data.local.EventEntity
 import com.example.data.local.ImportanceLevel
+import com.example.data.preferences.MementoPreferences
 import com.example.data.repository.MementoRepository
 import com.example.util.VietnameseDateTimeUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -50,7 +52,8 @@ class EventEditorViewModel(
     private val repository: MementoRepository,
     private val savedStateHandle: SavedStateHandle,
     private val eventId: Long?,
-    initialDateMillis: Long?
+    initialDateMillis: Long?,
+    private val preferences: MementoPreferences? = null
 ) : ViewModel() {
 
     private val defaultDateMillis = initialDateMillis ?: VietnameseDateTimeUtils.todayUtcMidnightMillis()
@@ -263,7 +266,8 @@ class EventEditorViewModel(
     fun onPhotosPicked(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            val savedPaths = repository.copyPickedPhotos(uris)
+            val optimize = preferences?.settingsFlow?.first()?.isPhotoOptimizationEnabled ?: true
+            val savedPaths = repository.copyPickedPhotos(uris, optimize = optimize)
             newlyCopiedTempPaths.addAll(savedPaths)
             updateDraft { state ->
                 state.copy(attachments = (state.attachments + savedPaths).distinct())
@@ -373,12 +377,13 @@ class EventEditorViewModel(
     class Factory(
         private val repository: MementoRepository,
         private val eventId: Long?,
-        private val initialDateMillis: Long?
+        private val initialDateMillis: Long?,
+        private val preferences: MementoPreferences? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             val handle = extras.createSavedStateHandle()
-            return EventEditorViewModel(repository, handle, eventId, initialDateMillis) as T
+            return EventEditorViewModel(repository, handle, eventId, initialDateMillis, preferences) as T
         }
     }
 }

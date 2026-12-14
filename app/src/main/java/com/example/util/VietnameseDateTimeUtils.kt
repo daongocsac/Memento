@@ -67,11 +67,17 @@ object VietnameseDateTimeUtils {
         return "$diff năm trước • ${formatDateDdMmYyyy(eventDateMillis)}"
     }
 
-    fun formatDateDdMmYyyy(utcMidnightMillis: Long): String {
-        val formatter = SimpleDateFormat("dd/MM/yyyy", vietnameseLocale).apply {
+    private val ddMmYyyyFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("dd/MM/yyyy", vietnameseLocale).apply {
             timeZone = utcTimeZone
         }
-        return formatter.format(Date(utcMidnightMillis))
+    }
+    private val instantDateTimeFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("dd/MM/yyyy HH:mm", vietnameseLocale)
+    }
+
+    fun formatDateDdMmYyyy(utcMidnightMillis: Long): String {
+        return ddMmYyyyFormatter.get()!!.format(Date(utcMidnightMillis))
     }
 
     fun formatFullDateVi(utcMidnightMillis: Long): String {
@@ -98,8 +104,7 @@ object VietnameseDateTimeUtils {
     }
 
     fun formatInstantDateTime(epochMillis: Long): String {
-        val formatter = SimpleDateFormat("dd/MM/yyyy HH:mm", vietnameseLocale)
-        return formatter.format(Date(epochMillis))
+        return instantDateTimeFormatter.get()!!.format(Date(epochMillis))
     }
 
     fun formatTime24h(hour: Int, minute: Int): String {

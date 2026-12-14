@@ -100,6 +100,17 @@ class SettingsViewModel(
         }
     }
 
+    fun setPhotoOptimizationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setPhotoOptimizationEnabled(enabled)
+            _statusMessage.value = if (enabled) {
+                "Đã bật tự động tối ưu dung lượng ảnh mới đính kèm"
+            } else {
+                "Đã chuyển sang giữ nguyên tệp ảnh gốc khi đính kèm"
+            }
+        }
+    }
+
     fun addCategory(name: String, icon: String, color: Long) {
         if (name.isBlank()) return
         viewModelScope.launch {

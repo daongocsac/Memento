@@ -198,7 +198,7 @@ fun SearchScreen(
             ) {
 
                 // Date Range Filter Chips
-                item(key = "filter_date_range") {
+                item(key = "filter_date_range", contentType = "filter_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Khoảng thời gian",
@@ -246,7 +246,7 @@ fun SearchScreen(
                 }
 
                 // Importance Filter Chips
-                item(key = "filter_importance") {
+                item(key = "filter_importance", contentType = "filter_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Mức độ quan trọng",
@@ -277,7 +277,7 @@ fun SearchScreen(
                 }
 
                 // Category Filter Chips
-                item(key = "filter_category") {
+                item(key = "filter_category", contentType = "filter_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "Danh mục",
@@ -316,7 +316,7 @@ fun SearchScreen(
                 }
 
                 // Result Count Header
-                item(key = "results_count") {
+                item(key = "results_count", contentType = "results_count") {
                     Text(
                         text = "${uiState.results.size} kết quả phù hợp",
                         style = MaterialTheme.typography.titleSmall,
@@ -327,7 +327,7 @@ fun SearchScreen(
                 }
 
                 if (uiState.results.isEmpty()) {
-                    item(key = "search_empty") {
+                    item(key = "search_empty", contentType = "empty_state") {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
@@ -365,7 +365,8 @@ fun SearchScreen(
                 } else {
                     items(
                         items = uiState.results,
-                        key = { "search_event_${it.event.id}" }
+                        key = { "search_event_${it.event.id}" },
+                        contentType = { "search_event" }
                     ) { item ->
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(

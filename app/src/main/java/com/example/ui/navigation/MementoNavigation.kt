@@ -388,7 +388,8 @@ fun MementoAppShell(
                             factory = EventEditorViewModel.Factory(
                                 repository = appContainer.repository,
                                 eventId = rawEventId.takeIf { it > 0L },
-                                initialDateMillis = rawDate.takeIf { it != -1L }
+                                initialDateMillis = rawDate.takeIf { it != -1L },
+                                preferences = appContainer.preferences
                             )
                         )
                         EventEditorScreen(

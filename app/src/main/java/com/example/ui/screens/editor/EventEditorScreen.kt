@@ -79,6 +79,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +101,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.local.CategoryEntity
 import com.example.data.local.ImportanceLevel
@@ -662,8 +667,16 @@ fun EventEditorScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     itemsIndexed(uiState.attachments, key = { idx, path -> "${idx}_$path" }) { index, path ->
-                                        val file = File(path)
-                                        val exists = file.exists() && file.isFile
+                                        val context = LocalContext.current
+                                        val existingFile by produceState<File?>(
+                                            initialValue = null,
+                                            key1 = path
+                                        ) {
+                                            value = withContext(Dispatchers.IO) {
+                                                File(path).takeIf { it.exists() && it.isFile }
+                                            }
+                                        }
+                                        val photoFile = existingFile
                                         Box(
                                             modifier = Modifier
                                                 .size(104.dp)
@@ -673,11 +686,18 @@ fun EventEditorScreen(
                                                     MaterialTheme.colorScheme.outlineVariant,
                                                     RoundedCornerShape(14.dp)
                                                 )
-                                                .clickable(enabled = exists) { previewPhotoIndex = index }
+                                                .clickable(enabled = photoFile != null) { previewPhotoIndex = index }
                                         ) {
-                                            if (exists) {
+                                            if (photoFile != null) {
+                                                val tileRequest = remember(photoFile.path, context) {
+                                                    ImageRequest.Builder(context)
+                                                        .data(photoFile)
+                                                        .size(312, 312)
+                                                        .crossfade(true)
+                                                        .build()
+                                                }
                                                 AsyncImage(
-                                                    model = file,
+                                                    model = tileRequest,
                                                     contentDescription = "Ảnh đính kèm ${index + 1}",
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()

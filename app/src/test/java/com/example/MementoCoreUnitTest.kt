@@ -359,4 +359,78 @@ class MementoCoreUnitTest {
         assertEquals("Nội dung ghi chú", recreatedVm.uiState.value.description)
         assertTrue(recreatedVm.uiState.value.hasUnsavedChanges)
     }
+
+    @Test
+    fun journalViewModelSupportsMonthFilteringAndProgressivePagination() = runTest {
+        val (repo, _, _) = createTestRepository()
+        // Create 55 daily events across 2 months (30 in Nov 2026, 25 in Dec 2026)
+        for (day in 1..30) {
+            val date = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 11, day)
+            repo.saveNewEvent("Ngày 11/$day", "", date, null, null, ImportanceLevel.NORMAL, emptyList())
+        }
+        for (day in 1..25) {
+            val date = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 12, day)
+            repo.saveNewEvent("Ngày 12/$day", "", date, null, null, ImportanceLevel.NORMAL, emptyList())
+        }
+
+        val vm = JournalViewModel(repo)
+        val initial = vm.uiState.first { !it.isLoading }
+
+        assertEquals(55, initial.totalCount)
+        assertEquals(2, initial.availableMonths.size)
+        assertEquals(JournalViewModel.INITIAL_GROUP_LIMIT, initial.groups.size)
+        assertTrue(initial.hasMoreGroups)
+        assertEquals(10, initial.remainingGroupCount)
+
+        // Load remaining days
+        vm.loadMoreGroups()
+        val expanded = vm.uiState.first { !it.isLoading && !it.hasMoreGroups }
+        assertEquals(55, expanded.groups.size)
+
+        // Filter to November 2026
+        vm.selectMonth(2026 to 11)
+        val novOnly = vm.uiState.first { it.selectedMonth == (2026 to 11) }
+        assertEquals(30, novOnly.groups.size)
+        assertFalse(novOnly.hasMoreGroups)
+
+        // Tapping same month toggles back to All
+        vm.selectMonth(2026 to 11)
+        val allAgain = vm.uiState.first { it.selectedMonth == null }
+        assertEquals(JournalViewModel.INITIAL_GROUP_LIMIT, allAgain.groups.size)
+    }
+
+    @Test
+    fun eventCompletionToggleRecordsTimestampAndSurvivesEdits() = runTest {
+        val (repo, _, _) = createTestRepository()
+        val today = VietnameseDateTimeUtils.todayUtcMidnightMillis()
+        val id = repo.saveNewEvent("Hoàn tất hồ sơ", "Chi tiết", today, "09:00", null, ImportanceLevel.IMPORTANT, emptyList())
+
+        val detailVm = com.example.ui.screens.detail.EventDetailViewModel(repo, id)
+        val initial = detailVm.uiState.first { !it.isLoading }
+        assertNull(initial.eventWithCategory?.event?.completedAt)
+
+        // Check completion
+        detailVm.toggleCompleted(true)
+        val completedState = detailVm.uiState.first { it.eventWithCategory?.event?.completedAt != null }
+        val completedAt = completedState.eventWithCategory!!.event.completedAt!!
+
+        // Editing title preserves completedAt
+        repo.updateExistingEvent(
+            existing = completedState.eventWithCategory.event,
+            title = "Hoàn tất hồ sơ (đã nộp)",
+            description = "Chi tiết",
+            eventDate = today,
+            eventTime = "09:00",
+            categoryId = null,
+            importance = ImportanceLevel.IMPORTANT,
+            attachments = emptyList()
+        )
+        val afterEdit = detailVm.uiState.first { it.eventWithCategory?.event?.title == "Hoàn tất hồ sơ (đã nộp)" }
+        assertEquals(completedAt, afterEdit.eventWithCategory?.event?.completedAt)
+
+        // Uncheck completion clears completedAt
+        detailVm.toggleCompleted(false)
+        val cleared = detailVm.uiState.first { it.eventWithCategory?.event?.completedAt == null }
+        assertNull(cleared.eventWithCategory?.event?.completedAt)
+    }
 }

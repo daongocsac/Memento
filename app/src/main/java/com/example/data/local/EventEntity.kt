@@ -39,5 +39,7 @@ data class EventEntity(
     /** List of local app-storage file paths for attached photos. */
     val attachments: List<String> = emptyList(),
     /** Formatted dd/MM/yyyy string for direct full-text search across metadata. */
-    val searchableDate: String = ""
+    val searchableDate: String = "",
+    /** Local epoch timestamp when the user marked this event as completed, or null if incomplete. */
+    val completedAt: Long? = null
 )

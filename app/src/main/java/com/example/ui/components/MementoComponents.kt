@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -40,6 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.data.local.CategoryEntity
 import com.example.data.local.EventWithCategory
 import com.example.data.local.ImportanceLevel
@@ -231,10 +241,22 @@ fun EventCard(
         ImportanceLevel.NORMAL -> MaterialTheme.colorScheme.outlineVariant
     }
 
-    val firstAvailablePhoto = event.attachments
-        .asSequence()
-        .map { File(it) }
-        .firstOrNull { it.exists() && it.isFile }
+    val firstAvailablePhoto by produceState<File?>(
+        initialValue = null,
+        key1 = event.attachments
+    ) {
+        value = if (event.attachments.isEmpty()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                event.attachments
+                    .asSequence()
+                    .map { File(it) }
+                    .firstOrNull { it.exists() && it.isFile }
+            }
+        }
+    }
+    var thumbnailLoadError by remember(firstAvailablePhoto?.path) { mutableStateOf(false) }
 
     Card(
         modifier = modifier
@@ -337,7 +359,36 @@ fun EventCard(
                     if (event.importance != ImportanceLevel.NORMAL) {
                         ImportanceBadge(importance = event.importance)
                     }
-                    if (event.attachments.isNotEmpty() && firstAvailablePhoto == null) {
+                    if (event.completedAt != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Hoàn thành",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                    if (event.attachments.isNotEmpty() && (firstAvailablePhoto == null || thumbnailLoadError)) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(999.dp)
@@ -364,7 +415,16 @@ fun EventCard(
                 }
             }
 
-            if (firstAvailablePhoto != null) {
+            val photoFile = firstAvailablePhoto
+            if (photoFile != null && !thumbnailLoadError) {
+                val context = LocalContext.current
+                val thumbnailRequest = remember(photoFile.path, context) {
+                    ImageRequest.Builder(context)
+                        .data(photoFile)
+                        .size(192, 192)
+                        .crossfade(true)
+                        .build()
+                }
                 Box(
                     modifier = Modifier
                         .size(64.dp)
@@ -376,9 +436,10 @@ fun EventCard(
                         )
                 ) {
                     AsyncImage(
-                        model = firstAvailablePhoto,
+                        model = thumbnailRequest,
                         contentDescription = "Ảnh thu nhỏ sự kiện",
                         contentScale = ContentScale.Crop,
+                        onError = { thumbnailLoadError = true },
                         modifier = Modifier.fillMaxSize()
                     )
                     if (event.attachments.size > 1) {

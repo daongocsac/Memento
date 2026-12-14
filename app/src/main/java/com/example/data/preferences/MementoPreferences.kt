@@ -51,6 +51,7 @@ data class AppSettingsState(
     val isBiometricEnabled: Boolean = false,
     val autoLockTimeout: AutoLockTimeout = AutoLockTimeout.IMMEDIATE,
     val isScreenPrivacyEnabled: Boolean = false,
+    val isPhotoOptimizationEnabled: Boolean = true,
     val lastBackupTimestamp: Long? = null,
     val backupHistory: BackupHistoryState = BackupHistoryState()
 )
@@ -68,6 +69,7 @@ class MementoPreferences(
         val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
         val AUTO_LOCK_TIMEOUT = stringPreferencesKey("auto_lock_timeout")
         val SCREEN_PRIVACY_ENABLED = booleanPreferencesKey("screen_privacy_enabled")
+        val PHOTO_OPTIMIZATION_ENABLED = booleanPreferencesKey("photo_optimization_enabled")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val LAST_BACKUP_FILENAME = stringPreferencesKey("last_backup_filename")
         val LAST_BACKUP_SIZE = longPreferencesKey("last_backup_size")
@@ -88,6 +90,7 @@ class MementoPreferences(
             .firstOrNull { it.name == prefs[Keys.AUTO_LOCK_TIMEOUT] }
             ?: AutoLockTimeout.IMMEDIATE
         val screenPrivacyEnabled = prefs[Keys.SCREEN_PRIVACY_ENABLED] ?: false
+        val photoOptimizationEnabled = prefs[Keys.PHOTO_OPTIMIZATION_ENABLED] ?: true
         val lastBackupAt = prefs[Keys.LAST_BACKUP_AT]
         val statusStr = prefs[Keys.LAST_BACKUP_STATUS]
         val status = BackupHistoryStatus.entries.firstOrNull { it.name == statusStr }
@@ -102,6 +105,7 @@ class MementoPreferences(
             isBiometricEnabled = biometricEnabled,
             autoLockTimeout = autoLockTimeout,
             isScreenPrivacyEnabled = screenPrivacyEnabled,
+            isPhotoOptimizationEnabled = photoOptimizationEnabled,
             lastBackupTimestamp = lastBackupAt,
             backupHistory = BackupHistoryState(
                 timestamp = lastBackupAt,
@@ -154,6 +158,12 @@ class MementoPreferences(
     suspend fun setScreenPrivacyEnabled(enabled: Boolean) {
         context.mementoDataStore.edit { prefs ->
             prefs[Keys.SCREEN_PRIVACY_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setPhotoOptimizationEnabled(enabled: Boolean) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.PHOTO_OPTIMIZATION_ENABLED] = enabled
         }
     }
 

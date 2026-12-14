@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,13 @@ abstract class MementoDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "memento_journal.db"
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = 2
+
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE events ADD COLUMN completedAt INTEGER DEFAULT NULL")
+            }
+        }
 
         @Volatile
         private var INSTANCE: MementoDatabase? = null
@@ -105,6 +112,7 @@ abstract class MementoDatabase : RoomDatabase() {
                 MementoDatabase::class.java,
                 DATABASE_NAME
             )
+                .addMigrations(MIGRATION_1_2)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

@@ -9,12 +9,14 @@ import com.example.data.local.ImportanceLevel
 import com.example.data.repository.MementoRepository
 import com.example.util.VietnameseDateTimeUtils
 import com.example.util.VietnameseSearchMatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -94,11 +96,13 @@ class SearchViewModel(
             categories = categories,
             results = VietnameseSearchMatcher.filter(dbEvents, query)
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SearchUiState()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = SearchUiState()
+        )
 
     fun onQueryChange(query: String) {
         _query.value = query

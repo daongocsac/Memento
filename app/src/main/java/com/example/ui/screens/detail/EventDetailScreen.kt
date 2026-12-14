@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -50,10 +52,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,6 +71,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.local.EventWithCategory
 import com.example.ui.components.CategoryBadge
@@ -339,10 +346,25 @@ fun EventDetailScreen(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         itemsIndexed(event.attachments, key = { idx, path -> "${idx}_$path" }) { index, path ->
-                                            val file = File(path)
-                                            if (file.exists() && file.isFile) {
+                                            val photoFile by produceState<File?>(
+                                                initialValue = null,
+                                                key1 = path
+                                            ) {
+                                                value = withContext(Dispatchers.IO) {
+                                                    File(path).takeIf { it.exists() && it.isFile }
+                                                }
+                                            }
+                                            val existingFile = photoFile
+                                            if (existingFile != null) {
+                                                val tileRequest = remember(existingFile.path, context) {
+                                                    ImageRequest.Builder(context)
+                                                        .data(existingFile)
+                                                        .size(432, 432)
+                                                        .crossfade(true)
+                                                        .build()
+                                                }
                                                 AsyncImage(
-                                                    model = file,
+                                                    model = tileRequest,
                                                     contentDescription = "Ảnh kỷ niệm ${index + 1}",
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
@@ -412,7 +434,7 @@ fun EventDetailScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Thông tin thời gian",
+                                        text = "Tiến trình thời gian",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -435,6 +457,54 @@ fun EventDetailScreen(
                                     label = stringResource(R.string.detail_updated_at),
                                     value = VietnameseDateTimeUtils.formatInstantDateTime(event.updatedAt)
                                 )
+
+                                HorizontalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+
+                                val isCompleted = event.completedAt != null
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { viewModel.toggleCompleted(!isCompleted) }
+                                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                                        .testTag("detail_completed_checkbox_row"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = isCompleted,
+                                        onCheckedChange = { checked -> viewModel.toggleCompleted(checked) },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = MaterialTheme.colorScheme.tertiary,
+                                            checkmarkColor = MaterialTheme.colorScheme.onTertiary,
+                                            uncheckedColor = MaterialTheme.colorScheme.outline
+                                        ),
+                                        modifier = Modifier.testTag("detail_completed_checkbox")
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.detail_completed_at),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = event.completedAt?.let {
+                                            VietnameseDateTimeUtils.formatInstantDateTime(it)
+                                        } ?: "Chưa hoàn thành",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isCompleted) {
+                                            MaterialTheme.colorScheme.tertiary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        fontWeight = if (isCompleted) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
                             }
                         }
 

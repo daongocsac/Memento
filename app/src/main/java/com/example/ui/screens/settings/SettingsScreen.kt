@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.ScreenshotMonitor
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Timer
@@ -187,6 +188,25 @@ fun SettingsScreen(
                             subtitle = "${uiState.categories.size} danh mục hiện có",
                             onClick = onOpenCategoryManagement,
                             testTag = "settings_categories_row"
+                        )
+
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.PhotoSizeSelectLarge,
+                            title = "Tối ưu dung lượng ảnh đính kèm",
+                            subtitle = if (uiState.settings.isPhotoOptimizationEnabled) {
+                                "Tự động thu gọn ảnh quá lớn (tối đa 2048px) giúp chạy mượt và sao lưu nhẹ hơn"
+                            } else {
+                                "Giữ nguyên tệp ảnh gốc khi đính kèm sự kiện mới"
+                            },
+                            checked = uiState.settings.isPhotoOptimizationEnabled,
+                            onCheckedChange = viewModel::setPhotoOptimizationEnabled,
+                            testTag = "settings_photo_optimization_toggle_row"
                         )
                     }
                 }
