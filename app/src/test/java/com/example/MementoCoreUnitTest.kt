@@ -361,42 +361,84 @@ class MementoCoreUnitTest {
     }
 
     @Test
-    fun journalViewModelSupportsMonthFilteringAndProgressivePagination() = runTest {
+    fun journalViewModelCapsDefaultHomeAndSupportsCategoryMonthYearFilters() = runTest {
         val (repo, _, _) = createTestRepository()
-        // Create 55 daily events across 2 months (30 in Nov 2026, 25 in Dec 2026)
+        val workCatId = repo.addCategory("Công việc", "work", 0xFF0E7490)
+        val familyCatId = repo.addCategory("Gia đình", "home", 0xFF15803D)
+
+        // Create 55 daily events across 2 years: 30 in Nov 2025, 25 in Dec 2026
         for (day in 1..30) {
-            val date = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 11, day)
-            repo.saveNewEvent("Ngày 11/$day", "", date, null, null, ImportanceLevel.NORMAL, emptyList())
+            val date = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2025, 11, day)
+            val catId = if (day % 2 == 0) workCatId else familyCatId
+            repo.saveNewEvent("Ngày 11/$day", "", date, null, catId, ImportanceLevel.NORMAL, emptyList())
         }
         for (day in 1..25) {
             val date = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 12, day)
-            repo.saveNewEvent("Ngày 12/$day", "", date, null, null, ImportanceLevel.NORMAL, emptyList())
+            val catId = if (day <= 5) null else workCatId
+            repo.saveNewEvent("Ngày 12/$day", "", date, null, catId, ImportanceLevel.NORMAL, emptyList())
         }
 
         val vm = JournalViewModel(repo)
         val initial = vm.uiState.first { !it.isLoading }
 
+        // Default "Tất cả" caps at 25 most recent events while reporting all 55 in counts/dropdowns
         assertEquals(55, initial.totalCount)
+        assertEquals(JournalViewModel.DEFAULT_HOME_MAX_EVENTS, initial.displayedCount)
+        assertTrue(initial.isDefaultHomeCapped)
+        assertFalse(initial.isFiltered)
+        assertEquals(25, initial.groups.sumOf { it.events.size })
+        assertFalse(initial.hasMoreGroups)
         assertEquals(2, initial.availableMonths.size)
-        assertEquals(JournalViewModel.INITIAL_GROUP_LIMIT, initial.groups.size)
-        assertTrue(initial.hasMoreGroups)
-        assertEquals(10, initial.remainingGroupCount)
+        assertEquals(2, initial.availableYears.size)
+        assertEquals(3, initial.availableCategories.size) // Công việc, Gia đình, Không phân loại
 
-        // Load remaining days
-        vm.loadMoreGroups()
-        val expanded = vm.uiState.first { !it.isLoading && !it.hasMoreGroups }
-        assertEquals(55, expanded.groups.size)
-
-        // Filter to November 2026
-        vm.selectMonth(2026 to 11)
-        val novOnly = vm.uiState.first { it.selectedMonth == (2026 to 11) }
+        // Filter by Month (Nov 2025 -> 30 events, uncapped)
+        vm.selectMonth(2025 to 11)
+        val novOnly = vm.uiState.first { it.selectedMonth == (2025 to 11) }
+        assertTrue(novOnly.isFiltered)
+        assertFalse(novOnly.isDefaultHomeCapped)
+        assertEquals(30, novOnly.displayedCount)
         assertEquals(30, novOnly.groups.size)
-        assertFalse(novOnly.hasMoreGroups)
 
-        // Tapping same month toggles back to All
-        vm.selectMonth(2026 to 11)
-        val allAgain = vm.uiState.first { it.selectedMonth == null }
-        assertEquals(JournalViewModel.INITIAL_GROUP_LIMIT, allAgain.groups.size)
+        // Filter by Year (2026 -> clears month, shows 25 events from 2026)
+        vm.selectYear(2026)
+        val year2026 = vm.uiState.first { it.selectedYear == 2026 }
+        assertNull(year2026.selectedMonth)
+        assertEquals(25, year2026.displayedCount)
+
+        // Combine Year 2026 + Category "Không phân loại" -> 5 events
+        vm.selectCategory(JournalViewModel.UNCATEGORIZED_CATEGORY_ID)
+        val yearUncat = vm.uiState.first {
+            it.selectedYear == 2026 && it.selectedCategoryId == JournalViewModel.UNCATEGORIZED_CATEGORY_ID
+        }
+        assertEquals(5, yearUncat.displayedCount)
+
+        // Reset via selectAll() restores 25-event smooth home cap
+        vm.selectAll()
+        val allAgain = vm.uiState.first { !it.isFiltered }
+        assertEquals(55, allAgain.totalCount)
+        assertEquals(JournalViewModel.DEFAULT_HOME_MAX_EVENTS, allAgain.displayedCount)
+        assertTrue(allAgain.isDefaultHomeCapped)
+    }
+
+    @Test
+    fun editorViewModelSupportsUnlimitedDescriptionBeyondBundleLimit() = runTest {
+        val (repo, _, _) = createTestRepository()
+        val handle = SavedStateHandle()
+        val vm = EventEditorViewModel(repo, handle, null, null)
+        advanceUntilIdle()
+
+        val longText = "A".repeat(120_000)
+        vm.onTitleChange("Nhật ký dài")
+        vm.onDescriptionChange(longText)
+
+        assertEquals(120_000, vm.uiState.value.description.length)
+        var savedId: Long? = null
+        vm.saveEvent { savedId = 1L }
+        advanceUntilIdle()
+        assertNotNull(savedId)
+        val all = repo.observeAllEvents().first()
+        assertEquals(120_000, all.first().event.description.length)
     }
 
     @Test

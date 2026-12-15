@@ -175,7 +175,11 @@ class EventEditorViewModel(
         val state = _uiState.value
         savedStateHandle[KEY_DRAFT_INITIALIZED] = true
         savedStateHandle[KEY_TITLE] = state.title
-        savedStateHandle[KEY_DESCRIPTION] = state.description
+        if (state.description.length <= MAX_BUNDLE_DESCRIPTION_CHARS) {
+            savedStateHandle[KEY_DESCRIPTION] = state.description
+        } else {
+            savedStateHandle.remove<String>(KEY_DESCRIPTION)
+        }
         savedStateHandle[KEY_DATE] = state.eventDate
         savedStateHandle[KEY_TIME] = state.eventTime
         savedStateHandle[KEY_CATEGORY_ID] = state.selectedCategoryId ?: -1L
@@ -372,6 +376,7 @@ class EventEditorViewModel(
         private const val KEY_IMPORTANCE = "draft_importance"
         private const val KEY_ATTACHMENTS = "draft_attachments"
         private const val KEY_TEMP_PATHS = "draft_temp_paths"
+        private const val MAX_BUNDLE_DESCRIPTION_CHARS = 100_000
     }
 
     class Factory(

@@ -13,6 +13,7 @@ import com.example.data.storage.PhotoStorage
 import com.example.ui.screens.calendar.CalendarViewModel
 import com.example.ui.screens.search.DateRangePreset
 import com.example.ui.screens.search.SearchViewModel
+import com.example.util.SearchScope
 import com.example.util.VietnameseDateTimeUtils
 import com.example.util.VietnameseSearchMatcher
 import kotlinx.coroutines.Dispatchers
@@ -312,5 +313,45 @@ class MementoQaAuditUnitTest {
         } catch (_: SecurityException) {
             // Expected
         }
+    }
+
+    @Test
+    fun test6_searchViewModel_contentKeywordSearchScopeAndSnippetHighlight() = runTest {
+        val (repo, _, _) = newRepo()
+        val d1 = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 6, 10)
+        val longBody = buildString {
+            append("Buổi sáng bắt đầu với cuộc họp giao ban ngắn gọn cùng các phòng ban về kế hoạch quý mới. ")
+            append("Đến đầu giờ chiều, cả nhóm di chuyển sang văn phòng đối tác để trao đổi chi tiết các điều khoản kỹ thuật. ")
+            append("Cuối buổi, hai bên thống nhất ký kết hợp đồng cung cấp thiết bị và lộ trình triển khai trong quý bốn.")
+        }
+        val id1 = repo.saveNewEvent("Nhật ký làm việc thứ Tư", longBody, d1, "14:00", null, ImportanceLevel.IMPORTANT, emptyList())
+        repo.saveNewEvent("Ký kết hợp đồng thuê nhà", "Ghi chú ngắn về địa chỉ.", d1, "09:00", null, ImportanceLevel.NORMAL, emptyList())
+
+        val vm = SearchViewModel(repo)
+
+        // Multi-word accent-insensitive keyword buried inside long body content
+        vm.onQueryChange("hop dong thiet bi")
+        val contentMatchState = vm.uiState.first {
+            it.filter.query == "hop dong thiet bi" && it.results.size == 1
+        }
+        assertEquals(id1, contentMatchState.results.first().event.id)
+        val snippet = contentMatchState.snippetsByEventId[id1]
+        assertTrue(snippet != null && snippet.highlightRanges.isNotEmpty())
+        assertTrue(snippet!!.text.contains("hợp đồng"))
+
+        // Scope CONTENT matches only longBody (not title-only "Ký kết hợp đồng thuê nhà")
+        vm.onQueryChange("hop dong")
+        vm.onScopeSelected(SearchScope.CONTENT)
+        val contentOnly = vm.uiState.first {
+            it.filter.query == "hop dong" && it.filter.scope == SearchScope.CONTENT && it.results.size == 1
+        }
+        assertEquals(id1, contentOnly.results.first().event.id)
+
+        // Scope TITLE matches only title-only event
+        vm.onScopeSelected(SearchScope.TITLE)
+        val titleOnly = vm.uiState.first {
+            it.filter.scope == SearchScope.TITLE && it.results.size == 1
+        }
+        assertEquals("Ký kết hợp đồng thuê nhà", titleOnly.results.first().event.title)
     }
 }

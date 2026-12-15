@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">MEMENTO – Nhật ký sự kiện</string>
+    <string name="app_name">MEMENTO</string>
     <string name="app_brand_title">MEMENTO</string>
-    <string name="app_subtitle">Nhật ký sự kiện cá nhân</string>
+    <string name="app_subtitle">Every moment has a story</string>
 
     <!-- Navigation -->
     <string name="nav_journal">Nhật ký</string>
@@ -10,7 +10,7 @@
     <string name="nav_settings">Cài đặt</string>
 
     <!-- Journal Home -->
-    <string name="journal_welcome_header">Những sự kiện của bạn</string>
+    <string name="journal_welcome_header">Ghi lại hôm nay, tìm lại ngày mai</string>
     <string name="journal_empty_title">Chưa có sự kiện nào</string>
     <string name="journal_empty_subtitle">Hãy lưu lại những khoảnh khắc, cuộc hẹn hoặc kỷ niệm quan trọng của bạn. Bạn có thể ghi cho hôm nay hoặc bất kỳ ngày nào trong quá khứ.</string>
     <string name="journal_add_first">Ghi sự kiện đầu tiên</string>

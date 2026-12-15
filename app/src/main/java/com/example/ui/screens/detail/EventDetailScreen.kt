@@ -66,8 +66,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -316,11 +318,15 @@ fun EventDetailScreen(
                                         thickness = 0.75.dp,
                                         color = MaterialTheme.colorScheme.outlineVariant
                                     )
-                                    Text(
-                                        text = event.description,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            text = event.description,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            textAlign = TextAlign.Justify,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
                                 }
                             }
                         }

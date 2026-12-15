@@ -52,6 +52,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,7 +66,10 @@ import com.example.R
 import com.example.data.local.ImportanceLevel
 import com.example.ui.components.EventCard
 import com.example.util.CategoryIconMapper
+import com.example.util.ContentMatchSnippet
+import com.example.util.SearchScope
 import com.example.util.VietnameseDateTimeUtils
+import com.example.util.VietnameseSearchMatcher
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +85,8 @@ fun SearchScreen(
         mutableStateOf(TextFieldValue(filter.query))
     }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+    val highlightFg = MaterialTheme.colorScheme.primary
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -111,7 +119,7 @@ fun SearchScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Tra cứu theo tiêu đề, mô tả, danh mục hoặc ngày",
+                            text = "Tìm từ khóa trong nội dung bài viết, tiêu đề, danh mục hoặc ngày",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -145,7 +153,7 @@ fun SearchScreen(
                         }
                     },
                     placeholder = {
-                        Text("Nhập từ khóa (tiêu đề, mô tả, 13/12/2026...)")
+                        Text("Nhập từ khóa trong nội dung, tiêu đề, 13/12/2026...")
                     },
                     leadingIcon = {
                         Icon(
@@ -196,6 +204,27 @@ fun SearchScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+
+                // Search Scope Chips
+                item(key = "filter_scope", contentType = "filter_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Tìm từ khóa trong",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(SearchScope.entries, key = { it.name }) { scope ->
+                                FilterChip(
+                                    selected = filter.scope == scope,
+                                    onClick = { viewModel.onScopeSelected(scope) },
+                                    label = { Text(scope.labelVi) },
+                                    modifier = Modifier.testTag("search_scope_${scope.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Date Range Filter Chips
                 item(key = "filter_date_range", contentType = "filter_section") {
@@ -368,6 +397,36 @@ fun SearchScreen(
                         key = { "search_event_${it.event.id}" },
                         contentType = { "search_event" }
                     ) { item ->
+                        val activeQuery = filter.query.trim()
+                        val highlightedTitle = remember(item.event.title, activeQuery, highlightBg, highlightFg) {
+                            if (activeQuery.isEmpty() || filter.scope == SearchScope.CONTENT) {
+                                null
+                            } else {
+                                val normalizedTitle = VietnameseSearchMatcher.normalizeDisplayText(item.event.title)
+                                val ranges = VietnameseSearchMatcher.findHighlightRanges(normalizedTitle, activeQuery)
+                                if (ranges.isEmpty()) {
+                                    null
+                                } else {
+                                    buildHighlightedAnnotatedString(
+                                        text = normalizedTitle,
+                                        ranges = ranges,
+                                        highlightBackground = highlightBg,
+                                        highlightForeground = highlightFg
+                                    )
+                                }
+                            }
+                        }
+                        val snippet = uiState.snippetsByEventId[item.event.id]
+                        val highlightedSnippet = remember(snippet, highlightBg, highlightFg) {
+                            snippet?.let {
+                                buildSnippetAnnotatedString(
+                                    snippet = it,
+                                    highlightBackground = highlightBg,
+                                    highlightForeground = highlightFg
+                                )
+                            }
+                        }
+
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = VietnameseDateTimeUtils.formatFullDateVi(item.event.eventDate),
@@ -377,7 +436,10 @@ fun SearchScreen(
                             )
                             EventCard(
                                 item = item,
-                                onClick = { onEventClick(item.event.id) }
+                                onClick = { onEventClick(item.event.id) },
+                                highlightedTitle = highlightedTitle,
+                                highlightedDescription = highlightedSnippet,
+                                contentMatchLabel = if (highlightedSnippet != null) "Khớp trong nội dung" else null
                             )
                         }
                     }
@@ -421,3 +483,57 @@ fun SearchScreen(
         }
     }
 }
+
+private fun buildHighlightedAnnotatedString(
+    text: String,
+    ranges: List<IntRange>,
+    highlightBackground: Color,
+    highlightForeground: Color
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    ranges.forEach { range ->
+        val start = range.first.coerceIn(0, text.length)
+        val endExclusive = (range.last + 1).coerceIn(start, text.length)
+        if (endExclusive > start) {
+            addStyle(
+                style = SpanStyle(
+                    color = highlightForeground,
+                    background = highlightBackground,
+                    fontWeight = FontWeight.Bold
+                ),
+                start = start,
+                end = endExclusive
+            )
+        }
+    }
+}
+
+private fun buildSnippetAnnotatedString(
+    snippet: ContentMatchSnippet,
+    highlightBackground: Color,
+    highlightForeground: Color
+): AnnotatedString = buildAnnotatedString {
+    val prefix = if (snippet.startsWithEllipsis) "..." else ""
+    append(prefix)
+    val offset = prefix.length
+    append(snippet.text)
+    snippet.highlightRanges.forEach { range ->
+        val start = offset + range.first.coerceIn(0, snippet.text.length)
+        val endExclusive = offset + (range.last + 1).coerceIn(0, snippet.text.length)
+        if (endExclusive > start) {
+            addStyle(
+                style = SpanStyle(
+                    color = highlightForeground,
+                    background = highlightBackground,
+                    fontWeight = FontWeight.Bold
+                ),
+                start = start,
+                end = endExclusive
+            )
+        }
+    }
+    if (snippet.endsWithEllipsis) {
+        append("...")
+    }
+}
+

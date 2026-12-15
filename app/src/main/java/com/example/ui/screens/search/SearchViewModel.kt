@@ -7,6 +7,8 @@ import com.example.data.local.CategoryEntity
 import com.example.data.local.EventWithCategory
 import com.example.data.local.ImportanceLevel
 import com.example.data.repository.MementoRepository
+import com.example.util.ContentMatchSnippet
+import com.example.util.SearchScope
 import com.example.util.VietnameseDateTimeUtils
 import com.example.util.VietnameseSearchMatcher
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,7 @@ enum class DateRangePreset(val labelVi: String) {
 
 data class SearchFilterState(
     val query: String = "",
+    val scope: SearchScope = SearchScope.ALL,
     val selectedCategoryId: Long? = null,
     val selectedImportance: ImportanceLevel? = null,
     val dateRangePreset: DateRangePreset = DateRangePreset.ALL,
@@ -39,6 +42,7 @@ data class SearchFilterState(
 ) {
     val hasActiveFilters: Boolean
         get() = query.isNotBlank() ||
+            scope != SearchScope.ALL ||
             selectedCategoryId != null ||
             selectedImportance != null ||
             dateRangePreset != DateRangePreset.ALL
@@ -47,10 +51,12 @@ data class SearchFilterState(
 data class SearchUiState(
     val filter: SearchFilterState = SearchFilterState(),
     val categories: List<CategoryEntity> = emptyList(),
-    val results: List<EventWithCategory> = emptyList()
+    val results: List<EventWithCategory> = emptyList(),
+    val snippetsByEventId: Map<Long, ContentMatchSnippet> = emptyMap()
 )
 
 private data class SearchCriteria(
+    val scope: SearchScope = SearchScope.ALL,
     val selectedCategoryId: Long? = null,
     val selectedImportance: ImportanceLevel? = null,
     val dateRangePreset: DateRangePreset = DateRangePreset.ALL,
@@ -85,16 +91,38 @@ class SearchViewModel(
     ) { query, criteria, categories, dbEvents ->
         val filter = SearchFilterState(
             query = query,
+            scope = criteria.scope,
             selectedCategoryId = criteria.selectedCategoryId,
             selectedImportance = criteria.selectedImportance,
             dateRangePreset = criteria.dateRangePreset,
             customStartDate = criteria.customStartDate,
             customEndDate = criteria.customEndDate
         )
+        val filteredResults = VietnameseSearchMatcher.filter(
+            items = dbEvents,
+            rawQuery = query,
+            scope = criteria.scope
+        )
+        val snippets = if (query.isBlank() || criteria.scope == SearchScope.TITLE) {
+            emptyMap()
+        } else {
+            buildMap {
+                filteredResults.forEach { item ->
+                    val snippet = VietnameseSearchMatcher.extractContentMatchSnippet(
+                        description = item.event.description,
+                        rawQuery = query
+                    )
+                    if (snippet != null) {
+                        put(item.event.id, snippet)
+                    }
+                }
+            }
+        }
         SearchUiState(
             filter = filter,
             categories = categories,
-            results = VietnameseSearchMatcher.filter(dbEvents, query)
+            results = filteredResults,
+            snippetsByEventId = snippets
         )
     }
         .flowOn(Dispatchers.Default)
@@ -106,6 +134,10 @@ class SearchViewModel(
 
     fun onQueryChange(query: String) {
         _query.value = query
+    }
+
+    fun onScopeSelected(scope: SearchScope) {
+        _criteria.update { it.copy(scope = scope) }
     }
 
     fun onCategorySelected(categoryId: Long?) {

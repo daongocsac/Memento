@@ -352,7 +352,7 @@ fun SettingsScreen(
                     SettingsGroupCard(title = "Giới thiệu ứng dụng") {
                         SettingsActionRow(
                             icon = Icons.Rounded.Info,
-                            title = "MEMENTO — Nhật ký sự kiện cá nhân",
+                            title = "MEMENTO — Every moment has a story",
                             subtitle = "Phiên bản 1.0 • Hoạt động 100% ngoại tuyến",
                             onClick = { showAboutDialog = true },
                             testTag = "settings_about_row"
@@ -487,7 +487,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Nhật ký sự kiện cá nhân",
+                            text = "Every moment has a story",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

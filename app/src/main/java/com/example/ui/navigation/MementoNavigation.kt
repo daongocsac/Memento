@@ -269,6 +269,9 @@ fun MementoAppShell(
                             },
                             onEventClick = { eventId ->
                                 navController.navigate(MementoRoutes.eventDetail(eventId))
+                            },
+                            onOpenSearchClick = {
+                                navigateTopLevel(TopLevelDestination.SEARCH)
                             }
                         )
                     }

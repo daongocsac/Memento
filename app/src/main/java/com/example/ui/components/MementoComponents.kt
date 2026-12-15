@@ -56,7 +56,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -223,7 +225,10 @@ fun CategoryBadge(
 fun EventCard(
     item: EventWithCategory,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightedTitle: AnnotatedString? = null,
+    highlightedDescription: AnnotatedString? = null,
+    contentMatchLabel: String? = null
 ) {
     val event = item.event
     val category = item.category
@@ -301,15 +306,27 @@ fun EventCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text(
-                        text = event.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (highlightedTitle != null) {
+                        Text(
+                            text = highlightedTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Text(
+                            text = event.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
 
                     if (!event.eventTime.isNullOrBlank()) {
                         Spacer(modifier = Modifier.width(8.dp))
@@ -339,124 +356,168 @@ fun EventCard(
                     }
                 }
 
-                if (event.description.isNotBlank()) {
-                    Text(
-                        text = event.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                // Lower content row: justified description + metadata badges on the left,
+                // right-aligned thumbnail positioned lower to balance cleanly with event content
+                val photoFile = firstAvailablePhoto
+                val showThumbnail = photoFile != null && !thumbnailLoadError
+                val hasBadges = category != null ||
+                    event.importance != ImportanceLevel.NORMAL ||
+                    event.completedAt != null ||
+                    (event.attachments.isNotEmpty() && !showThumbnail)
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (category != null) {
-                        CategoryBadge(category = category)
-                    }
-                    if (event.importance != ImportanceLevel.NORMAL) {
-                        ImportanceBadge(importance = event.importance)
-                    }
-                    if (event.completedAt != null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(
-                                0.5.dp,
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
-                            )
+                if (event.description.isNotBlank() || hasBadges || showThumbnail) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                            if (highlightedDescription != null) {
+                                if (!contentMatchLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = contentMatchLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                                 Text(
-                                    text = "Hoàn thành",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = highlightedDescription,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Justify,
+                                    maxLines = 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else if (event.description.isNotBlank()) {
+                                Text(
+                                    text = event.description,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Justify,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                        }
-                    }
-                    if (event.attachments.isNotEmpty() && (firstAvailablePhoto == null || thumbnailLoadError)) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhotoLibrary,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "${event.attachments.size} ảnh",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+
+                            if (hasBadges) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (category != null) {
+                                        CategoryBadge(category = category)
+                                    }
+                                    if (event.importance != ImportanceLevel.NORMAL) {
+                                        ImportanceBadge(importance = event.importance)
+                                    }
+                                    if (event.completedAt != null) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                            shape = RoundedCornerShape(999.dp),
+                                            border = BorderStroke(
+                                                0.5.dp,
+                                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
+                                            )
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.tertiary,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "Hoàn thành",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (event.attachments.isNotEmpty() && !showThumbnail) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(999.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "${event.attachments.size} ảnh",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-            }
 
-            val photoFile = firstAvailablePhoto
-            if (photoFile != null && !thumbnailLoadError) {
-                val context = LocalContext.current
-                val thumbnailRequest = remember(photoFile.path, context) {
-                    ImageRequest.Builder(context)
-                        .data(photoFile)
-                        .size(192, 192)
-                        .crossfade(true)
-                        .build()
-                }
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(14.dp)
-                        )
-                ) {
-                    AsyncImage(
-                        model = thumbnailRequest,
-                        contentDescription = "Ảnh thu nhỏ sự kiện",
-                        contentScale = ContentScale.Crop,
-                        onError = { thumbnailLoadError = true },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    if (event.attachments.size > 1) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(4.dp)
-                        ) {
-                            Text(
-                                text = "+${event.attachments.size - 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
+                        if (showThumbnail && photoFile != null) {
+                            val context = LocalContext.current
+                            val thumbnailRequest = remember(photoFile.path, context) {
+                                ImageRequest.Builder(context)
+                                    .data(photoFile)
+                                    .size(216, 216)
+                                    .crossfade(true)
+                                    .build()
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                            ) {
+                                AsyncImage(
+                                    model = thumbnailRequest,
+                                    contentDescription = "Ảnh thu nhỏ sự kiện",
+                                    contentScale = ContentScale.Crop,
+                                    onError = { thumbnailLoadError = true },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (event.attachments.size > 1) {
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.65f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "+${event.attachments.size - 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

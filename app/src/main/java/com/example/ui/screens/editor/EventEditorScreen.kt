@@ -97,6 +97,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -596,18 +598,21 @@ fun EventEditorScreen(
                             }
                         }
 
-                        // Multiline Description Input
+                        // Multiline Description Input (unlimited length & justified)
                         OutlinedTextField(
                             value = uiState.description,
                             onValueChange = viewModel::onDescriptionChange,
                             label = { Text(stringResource(R.string.editor_field_description)) },
                             placeholder = { Text(stringResource(R.string.editor_field_description_hint)) },
-                            textStyle = MaterialTheme.typography.bodyLarge,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                textAlign = TextAlign.Justify
+                            ),
                             singleLine = false,
-                            minLines = 5,
-                            maxLines = 12,
+                            minLines = 6,
+                            maxLines = Int.MAX_VALUE,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Sentences,
+                                keyboardType = KeyboardType.Text,
                                 imeAction = ImeAction.Default
                             ),
                             colors = OutlinedTextFieldDefaults.colors(
