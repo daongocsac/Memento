@@ -15,6 +15,7 @@ import com.example.data.storage.PhotoStorage
 import com.example.ui.screens.editor.EventEditorViewModel
 import com.example.ui.screens.journal.JournalViewModel
 import com.example.util.VietnameseDateTimeUtils
+import com.example.util.formatTearOffDateParts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -249,6 +250,15 @@ class MementoCoreUnitTest {
         assertNull(dec2026Cells.first())
         assertEquals(1, dec2026Cells[1]?.dayOfMonth)
         assertEquals(31, dec2026Cells.filterNotNull().last().dayOfMonth)
+
+        val sameYearParts = VietnameseDateTimeUtils.formatTearOffDateParts(date, date)
+        assertEquals("13", sameYearParts.dayText)
+        assertEquals("THG 12", sameYearParts.monthText)
+        assertEquals("C.Nhật", sameYearParts.weekdayShortText)
+        assertNull(sameYearParts.yearText)
+
+        val pastYearParts = VietnameseDateTimeUtils.formatTearOffDateParts(prevYearSameDay, date)
+        assertEquals("2024", pastYearParts.yearText)
     }
 
     @Test

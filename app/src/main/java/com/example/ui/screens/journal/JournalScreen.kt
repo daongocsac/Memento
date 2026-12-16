@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,10 +81,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.EventWithCategory
@@ -96,9 +100,12 @@ import com.example.ui.theme.ImportanceImportantLight
 import com.example.ui.theme.ImportanceVeryImportantDark
 import com.example.ui.theme.ImportanceVeryImportantLight
 import com.example.util.CategoryIconMapper
+import com.example.util.TearOffDateParts
 import com.example.util.VietnameseDateTimeUtils
+import com.example.util.formatTearOffDateParts
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun JournalScreen(
     viewModel: JournalViewModel,
@@ -108,11 +115,18 @@ fun JournalScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val todayMillis = remember { VietnameseDateTimeUtils.todayUtcMidnightMillis() }
     val todayFormatted = remember { VietnameseDateTimeUtils.formatTodayHeaderVi() }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 4 }
+    }
+    val isFilterBarPinned by remember {
+        derivedStateOf {
+            val expectedFilterIndex = if (uiState.todayInHistory.isNotEmpty()) 2 else 1
+            listState.firstVisibleItemIndex >= expectedFilterIndex
+        }
     }
 
     Scaffold(
@@ -131,8 +145,6 @@ fun JournalScreen(
                     .fillMaxSize()
                     .widthIn(max = 680.dp),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
                     top = 12.dp,
                     bottom = 28.dp
                 ),
@@ -141,7 +153,8 @@ fun JournalScreen(
                 item(key = "journal_header", contentType = "journal_header") {
                     JournalHeaderSection(
                         todayFormatted = todayFormatted,
-                        onAddEventClick = onAddEventClick
+                        onAddEventClick = onAddEventClick,
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
 
@@ -151,7 +164,7 @@ fun JournalScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 64.dp),
+                                    .padding(vertical = 64.dp, horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator()
@@ -161,7 +174,10 @@ fun JournalScreen(
 
                     uiState.totalCount == 0 -> {
                         item(key = "empty_state", contentType = "empty_state") {
-                            JournalEmptyState(onAddFirstClick = onAddEventClick)
+                            JournalEmptyState(
+                                onAddFirstClick = onAddEventClick,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
                         }
                     }
 
@@ -170,43 +186,64 @@ fun JournalScreen(
                             item(key = "today_in_history", contentType = "today_in_history") {
                                 TodayInHistorySection(
                                     entries = uiState.todayInHistory,
-                                    onEventClick = onEventClick
+                                    onEventClick = onEventClick,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
                         }
 
-                        item(key = "timeline_filter_bar", contentType = "timeline_filter_bar") {
-                            JournalTimelineFilterBar(
-                                totalCount = uiState.totalCount,
-                                categories = uiState.availableCategories,
-                                months = uiState.availableMonths,
-                                years = uiState.availableYears,
-                                selectedCategoryId = uiState.selectedCategoryId,
-                                selectedMonth = uiState.selectedMonth,
-                                selectedYear = uiState.selectedYear,
-                                isFiltered = uiState.isFiltered,
-                                onSelectAll = viewModel::selectAll,
-                                onSelectCategory = viewModel::selectCategory,
-                                onSelectMonth = viewModel::selectMonth,
-                                onSelectYear = viewModel::selectYear
-                            )
+                        stickyHeader(key = "timeline_filter_bar", contentType = "timeline_filter_bar") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.background,
+                                tonalElevation = if (isFilterBarPinned) 1.dp else 0.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    JournalTimelineFilterBar(
+                                        totalCount = uiState.totalCount,
+                                        categories = uiState.availableCategories,
+                                        months = uiState.availableMonths,
+                                        years = uiState.availableYears,
+                                        selectedCategoryId = uiState.selectedCategoryId,
+                                        selectedMonth = uiState.selectedMonth,
+                                        selectedYear = uiState.selectedYear,
+                                        isFiltered = uiState.isFiltered,
+                                        onSelectAll = viewModel::selectAll,
+                                        onSelectCategory = viewModel::selectCategory,
+                                        onSelectMonth = viewModel::selectMonth,
+                                        onSelectYear = viewModel::selectYear,
+                                        modifier = Modifier.padding(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            top = 4.dp,
+                                            bottom = 6.dp
+                                        )
+                                    )
+                                    if (isFilterBarPinned) {
+                                        HorizontalDivider(
+                                            thickness = 0.75.dp,
+                                            color = MaterialTheme.colorScheme.outlineVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         if (uiState.isFiltered && uiState.groups.isEmpty()) {
                             item(key = "filtered_empty_state", contentType = "filtered_empty_state") {
                                 JournalFilteredEmptyCard(
-                                    onResetFilters = viewModel::selectAll
+                                    onResetFilters = viewModel::selectAll,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
                         } else {
-                            uiState.groups.forEach { group ->
-                                item(key = "header_${group.eventDate}", contentType = "date_header") {
-                                    DateGroupHeader(
-                                        label = group.headerLabel,
-                                        count = group.events.size,
-                                        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
-                                    )
-                                }
+                            uiState.groups.forEachIndexed { groupIndex, group ->
+                                val dateParts = VietnameseDateTimeUtils.formatTearOffDateParts(
+                                    utcMidnightMillis = group.eventDate,
+                                    referenceTodayMillis = todayMillis
+                                )
+                                val isToday = group.eventDate == todayMillis
+
                                 itemsIndexed(
                                     items = group.events,
                                     key = { _, item -> "event_${item.event.id}" },
@@ -214,8 +251,17 @@ fun JournalScreen(
                                 ) { index, item ->
                                     TimelineEventRow(
                                         item = item,
+                                        dateParts = dateParts,
+                                        fullDateLabel = group.headerLabel,
+                                        isToday = isToday,
+                                        isFirstInGroup = index == 0,
                                         isLastInGroup = index == group.events.lastIndex,
-                                        onClick = { onEventClick(item.event.id) }
+                                        onClick = { onEventClick(item.event.id) },
+                                        modifier = Modifier.padding(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            top = if (index == 0 && groupIndex > 0) 6.dp else 0.dp
+                                        )
                                     )
                                 }
                             }
@@ -226,7 +272,8 @@ fun JournalScreen(
                                 JournalHomeCapFooterCard(
                                     displayedCount = uiState.displayedCount,
                                     totalCount = uiState.totalCount,
-                                    onOpenSearchClick = onOpenSearchClick
+                                    onOpenSearchClick = onOpenSearchClick,
+                                    modifier = Modifier.padding(horizontal = 16.dp)
                                 )
                             }
                         }
@@ -240,7 +287,7 @@ fun JournalScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 8.dp, bottom = 4.dp),
+                                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     OutlinedButton(
@@ -325,7 +372,8 @@ private fun JournalTimelineFilterBar(
     onSelectAll: () -> Unit,
     onSelectCategory: (Long?) -> Unit,
     onSelectMonth: (Pair<Int, Int>?) -> Unit,
-    onSelectYear: (Int?) -> Unit
+    onSelectYear: (Int?) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var categoryExpanded by remember { mutableStateOf(false) }
     var monthExpanded by remember { mutableStateOf(false) }
@@ -343,10 +391,8 @@ private fun JournalTimelineFilterBar(
     )
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -666,16 +712,17 @@ private fun JournalTimelineFilterBar(
 @Composable
 private fun JournalHeaderSection(
     todayFormatted: String,
-    onAddEventClick: () -> Unit
+    onAddEventClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val glowPrimary = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.72f)
     val glowSecondary = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.38f else 0.68f)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 4.dp),
+            .padding(bottom = 2.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Editorial Brand Bar
@@ -808,11 +855,168 @@ private fun JournalHeaderSection(
 }
 
 @Composable
+private fun TearOffCalendarBadge(
+    parts: TearOffDateParts,
+    fullDateLabel: String,
+    isToday: Boolean
+) {
+    val accentTop = if (isToday) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.secondary
+    }
+    val containerColor = if (isToday) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (isToday) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .width(48.dp)
+            .semantics { contentDescription = fullDateLabel }
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(accentTop)
+            )
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = parts.monthText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                    color = accentTop,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = parts.dayText,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = parts.weekdayShortText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+                if (parts.yearText != null) {
+                    Text(
+                        text = parts.yearText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineEventRow(
+    item: EventWithCategory,
+    dateParts: TearOffDateParts,
+    fullDateLabel: String,
+    isToday: Boolean,
+    isFirstInGroup: Boolean,
+    isLastInGroup: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val nodeColor = when (item.event.importance) {
+        ImportanceLevel.VERY_IMPORTANT -> if (isDark) ImportanceVeryImportantDark else ImportanceVeryImportantLight
+        ImportanceLevel.IMPORTANT -> if (isDark) ImportanceImportantDark else ImportanceImportantLight
+        ImportanceLevel.NORMAL -> MaterialTheme.colorScheme.outline
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Left tear-off calendar block & chronological rail
+        Column(
+            modifier = Modifier
+                .width(48.dp)
+                .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            if (isFirstInGroup) {
+                TearOffCalendarBadge(
+                    parts = dateParts,
+                    fullDateLabel = fullDateLabel,
+                    isToday = isToday
+                )
+                if (!isLastInGroup) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.5.dp)
+                            .weight(1f)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .width(1.5.dp)
+                        .height(22.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(nodeColor)
+                )
+                if (!isLastInGroup) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.5.dp)
+                            .weight(1f)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
+                    )
+                }
+            }
+        }
+
+        EventCard(
+            item = item,
+            onClick = onClick,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
 private fun JournalFilteredEmptyCard(
-    onResetFilters: () -> Unit
+    onResetFilters: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 6.dp),
         shape = MaterialTheme.shapes.large,
@@ -860,10 +1064,11 @@ private fun JournalFilteredEmptyCard(
 private fun JournalHomeCapFooterCard(
     displayedCount: Int,
     totalCount: Int,
-    onOpenSearchClick: () -> Unit
+    onOpenSearchClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
             .testTag("journal_home_cap_footer"),
@@ -914,127 +1119,12 @@ private fun JournalHomeCapFooterCard(
 }
 
 @Composable
-private fun DateGroupHeader(
-    label: String,
-    count: Int,
+private fun JournalEmptyState(
+    onAddFirstClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier.width(18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(14.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-            }
-        }
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
-        )
-
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.75.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Text(
-                text = "$count mục",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun TimelineEventRow(
-    item: EventWithCategory,
-    isLastInGroup: Boolean,
-    onClick: () -> Unit
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val nodeColor = when (item.event.importance) {
-        ImportanceLevel.VERY_IMPORTANT -> if (isDark) ImportanceVeryImportantDark else ImportanceVeryImportantLight
-        ImportanceLevel.IMPORTANT -> if (isDark) ImportanceImportantDark else ImportanceImportantLight
-        ImportanceLevel.NORMAL -> MaterialTheme.colorScheme.outline
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Chronological vertical timeline rail
-        Column(
-            modifier = Modifier
-                .width(18.dp)
-                .fillMaxHeight(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(1.5.dp)
-                    .height(20.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant)
-            )
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(nodeColor)
-            )
-            if (!isLastInGroup) {
-                Box(
-                    modifier = Modifier
-                        .width(1.5.dp)
-                        .weight(1f)
-                        .background(MaterialTheme.colorScheme.outlineVariant)
-                )
-            }
-        }
-
-        EventCard(
-            item = item,
-            onClick = onClick,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun JournalEmptyState(
-    onAddFirstClick: () -> Unit
-) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 12.dp),
         shape = MaterialTheme.shapes.extraLarge,
@@ -1110,10 +1200,11 @@ private fun JournalEmptyState(
 @Composable
 private fun TodayInHistorySection(
     entries: List<TodayInHistoryEntry>,
-    onEventClick: (Long) -> Unit
+    onEventClick: (Long) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .testTag("today_in_history_section"),

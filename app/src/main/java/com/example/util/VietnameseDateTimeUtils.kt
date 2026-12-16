@@ -197,3 +197,35 @@ data class CalendarDayCell(
     val dayOfMonth: Int,
     val utcMidnightMillis: Long
 )
+
+data class TearOffDateParts(
+    val dayText: String,
+    val monthText: String,
+    val weekdayShortText: String,
+    val yearText: String?
+)
+
+fun VietnameseDateTimeUtils.formatTearOffDateParts(
+    utcMidnightMillis: Long,
+    referenceTodayMillis: Long = todayUtcMidnightMillis()
+): TearOffDateParts {
+    val (year, month, day) = getYearMonthDayUtc(utcMidnightMillis)
+    val (currentYear, _, _) = getYearMonthDayUtc(referenceTodayMillis)
+    val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMidnightMillis }
+    val weekdayShort = when (cal.get(Calendar.DAY_OF_WEEK)) {
+        Calendar.MONDAY -> "T.Hai"
+        Calendar.TUESDAY -> "T.Ba"
+        Calendar.WEDNESDAY -> "T.Tư"
+        Calendar.THURSDAY -> "T.Năm"
+        Calendar.FRIDAY -> "T.Sáu"
+        Calendar.SATURDAY -> "T.Bảy"
+        Calendar.SUNDAY -> "C.Nhật"
+        else -> ""
+    }
+    return TearOffDateParts(
+        dayText = String.format(Locale.US, "%02d", day),
+        monthText = "THG $month",
+        weekdayShortText = weekdayShort,
+        yearText = if (year != currentYear) year.toString() else null
+    )
+}
