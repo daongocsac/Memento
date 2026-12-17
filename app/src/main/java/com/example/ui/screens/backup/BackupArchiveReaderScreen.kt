@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FilterListOff
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -97,7 +100,13 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.local.EventWithCategory
+import com.example.data.preferences.ReaderFontStyle
+import com.example.data.preferences.ReaderTextSize
 import com.example.data.storage.BackupArchiveNaming
+import com.example.ui.components.EditorialRichArticleBody
+import com.example.ui.components.ReaderTypographyControlsBar
+import com.example.ui.theme.LoraFontFamily
+import com.example.util.MementoRichText
 import com.example.data.storage.PhotoExportHelper
 import com.example.data.storage.ReadOnlyBackupArchive
 import com.example.ui.components.CategoryBadge
@@ -690,6 +699,10 @@ private fun ArchiveEventDetailContent(
     var isExportingPhotos by remember { mutableStateOf(false) }
     var pendingSinglePhotoFile by remember { mutableStateOf<File?>(null) }
     var pendingBatchPhotoFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var showReaderSettings by rememberSaveable { mutableStateOf(false) }
+    var readerFontStyle by rememberSaveable { mutableStateOf(ReaderFontStyle.MODERN) }
+    var readerTextSize by rememberSaveable { mutableStateOf(ReaderTextSize.MEDIUM) }
+    val wordStats = remember(event.description) { MementoRichText.countWords(event.description) }
 
     val availablePhotoFiles by produceState<List<File>>(
         initialValue = emptyList(),
@@ -765,136 +778,196 @@ private fun ArchiveEventDetailContent(
                 .widthIn(max = 680.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // Hero Header Card
-            Surface(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                horizontalArrangement = Arrangement.End
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (category != null) {
-                            CategoryBadge(category = category)
-                        }
-                        ImportanceBadge(importance = event.importance)
-                        if (event.completedAt != null) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(
-                                    0.5.dp,
-                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Text(
-                                        text = "Hoàn thành",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    SelectionContainer {
-                        Text(
-                            text = event.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                FilterChip(
+                    selected = showReaderSettings,
+                    onClick = { showReaderSettings = !showReaderSettings },
+                    label = { Text("Cỡ chữ & Kiểu chữ") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.FormatSize,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                    }
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                )
+            }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            AnimatedVisibility(visible = showReaderSettings) {
+                ReaderTypographyControlsBar(
+                    fontStyle = readerFontStyle,
+                    textSize = readerTextSize,
+                    onFontStyleChange = { readerFontStyle = it },
+                    onTextSizeChange = { readerTextSize = it }
+                )
+            }
+
+            // Borderless Editorial Header
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (category != null) {
+                        CategoryBadge(category = category)
+                    }
+                    ImportanceBadge(importance = event.importance)
+                    if (event.completedAt != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
+                            )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarToday,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = VietnameseDateTimeUtils.formatFullDateVi(event.eventDate),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        if (!event.eventTime.isNullOrBlank()) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Schedule,
+                                    imageVector = Icons.Rounded.CheckCircle,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                    modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = event.eventTime,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "Hoàn thành",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
+                        }
+                    }
+                    if (wordStats.wordCount > 0) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            val label = if (wordStats.wordCount >= 180) {
+                                "${wordStats.wordCount} từ • ${wordStats.estimatedMinutes} phút đọc"
+                            } else {
+                                "${wordStats.wordCount} từ"
+                            }
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                SelectionContainer {
+                    Text(
+                        text = event.title,
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontFamily = LoraFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarToday,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = VietnameseDateTimeUtils.formatFullDateVi(event.eventDate),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (!event.eventTime.isNullOrBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = event.eventTime,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
 
-            // Description Section
-            if (event.description.isNotBlank()) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Nội dung chi tiết",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            // Hero Cover Photo
+            val coverFile = availablePhotoFiles.firstOrNull()
+            if (coverFile != null) {
+                val heroRequest = remember(coverFile.path, context) {
+                    ImageRequest.Builder(context)
+                        .data(coverFile)
+                        .size(1200, 750)
+                        .crossfade(true)
+                        .build()
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .aspectRatio(16f / 10f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(18.dp)
                         )
-                        SelectionContainer {
-                            Text(
-                                text = event.description,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Justify
-                            )
-                        }
-                    }
+                        .clickable { previewPhotoIndex = 0 }
+                ) {
+                    AsyncImage(
+                        model = heroRequest,
+                        contentDescription = "Ảnh bìa bản sao lưu",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            // Borderless Editorial Article Body
+            if (event.description.isNotBlank()) {
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+                SelectionContainer {
+                    EditorialRichArticleBody(
+                        rawText = event.description,
+                        fontStyle = readerFontStyle,
+                        textSize = readerTextSize,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
                 }
             }
 

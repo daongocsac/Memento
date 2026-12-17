@@ -5,7 +5,9 @@ import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,18 +30,21 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -70,13 +76,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -89,8 +94,12 @@ import com.example.data.local.EventWithCategory
 import com.example.data.storage.PhotoExportHelper
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DeleteEventConfirmDialog
+import com.example.ui.components.EditorialRichArticleBody
 import com.example.ui.components.FullScreenPhotoViewerDialog
 import com.example.ui.components.ImportanceBadge
+import com.example.ui.components.ReaderTypographyControlsBar
+import com.example.ui.theme.LoraFontFamily
+import com.example.util.MementoRichText
 import com.example.util.VietnameseDateTimeUtils
 import java.io.File
 
@@ -107,6 +116,7 @@ fun EventDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showReaderSettings by remember { mutableStateOf(false) }
     var previewPhotoIndex by remember { mutableIntStateOf(-1) }
     var isSavingPhotos by remember { mutableStateOf(false) }
     var pendingSinglePhoto by remember { mutableStateOf<File?>(null) }
@@ -184,7 +194,7 @@ fun EventDetailScreen(
             appendLine("Mức độ: ${ev.importance.labelVi}")
             if (ev.description.isNotBlank()) {
                 appendLine()
-                appendLine(ev.description)
+                appendLine(MementoRichText.toPlainPreviewText(ev.description))
             }
         }.trim()
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -227,6 +237,22 @@ fun EventDetailScreen(
                 },
                 actions = {
                     uiState.eventWithCategory?.let { item ->
+                        IconButton(
+                            onClick = { showReaderSettings = !showReaderSettings },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("detail_reader_settings_toggle")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FormatSize,
+                                contentDescription = "Tùy chỉnh cỡ chữ và kiểu chữ",
+                                tint = if (showReaderSettings) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
                         IconButton(
                             onClick = { shareEventAsText(item) },
                             modifier = Modifier
@@ -303,6 +329,23 @@ fun EventDetailScreen(
                 val event = item.event
                 val category = item.category
 
+                val wordStats = remember(event.description) {
+                    MementoRichText.countWords(event.description)
+                }
+                val heroPhotoFile by produceState<File?>(
+                    initialValue = null,
+                    key1 = event.attachments.firstOrNull()
+                ) {
+                    val firstPath = event.attachments.firstOrNull()
+                    value = if (firstPath != null) {
+                        withContext(Dispatchers.IO) {
+                            File(firstPath).takeIf { it.exists() && it.isFile }
+                        }
+                    } else {
+                        null
+                    }
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -313,96 +356,209 @@ fun EventDetailScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 640.dp)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .widthIn(max = 680.dp)
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
                     ) {
-                        // Main Editorial Event Card
-                        Surface(
+                        AnimatedVisibility(visible = showReaderSettings) {
+                            ReaderTypographyControlsBar(
+                                fontStyle = uiState.readerFontStyle,
+                                textSize = uiState.readerTextSize,
+                                onFontStyleChange = viewModel::setReaderFontStyle,
+                                onTextSizeChange = viewModel::setReaderTextSize
+                            )
+                        }
+
+                        // Magazine Editorial Header (borderless open canvas)
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (category != null) {
-                                        CategoryBadge(category = category)
-                                    }
-                                    ImportanceBadge(importance = event.importance)
+                                if (category != null) {
+                                    CategoryBadge(category = category)
                                 }
-
-                                Text(
-                                    text = event.title,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ImportanceBadge(importance = event.importance)
+                                if (event.completedAt != null) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        shape = RoundedCornerShape(999.dp),
+                                        border = BorderStroke(
+                                            0.5.dp,
+                                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
+                                        )
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CalendarMonth,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = VietnameseDateTimeUtils.formatFullDateVi(event.eventDate),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-
-                                    if (!event.eventTime.isNullOrBlank()) {
                                         Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Schedule,
+                                                imageVector = Icons.Rounded.CheckCircle,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.secondary,
-                                                modifier = Modifier.size(18.dp)
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(13.dp)
                                             )
                                             Text(
-                                                text = event.eventTime,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.secondary,
+                                                text = "Hoàn thành",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                     }
                                 }
-
-                                if (event.description.isNotBlank()) {
-                                    HorizontalDivider(
-                                        thickness = 0.75.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant
-                                    )
-                                    SelectionContainer {
+                                if (wordStats.wordCount > 0) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        val label = if (wordStats.wordCount >= 180) {
+                                            "${wordStats.wordCount} từ • ${wordStats.estimatedMinutes} phút đọc"
+                                        } else {
+                                            "${wordStats.wordCount} từ"
+                                        }
                                         Text(
-                                            text = event.description,
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            textAlign = TextAlign.Justify,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.fillMaxWidth()
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
+                            }
+
+                            SelectionContainer {
+                                Text(
+                                    text = event.title,
+                                    style = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = LoraFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = VietnameseDateTimeUtils.formatFullDateVi(event.eventDate),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+
+                                if (!event.eventTime.isNullOrBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Schedule,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = event.eventTime,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Hero Cover Photo
+                        val coverFile = heroPhotoFile
+                        if (coverFile != null) {
+                            val heroRequest = remember(coverFile.path, context) {
+                                ImageRequest.Builder(context)
+                                    .data(coverFile)
+                                    .size(1200, 750)
+                                    .crossfade(true)
+                                    .build()
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .aspectRatio(16f / 10f)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(18.dp)
+                                    )
+                                    .clickable { previewPhotoIndex = 0 }
+                            ) {
+                                AsyncImage(
+                                    model = heroRequest,
+                                    contentDescription = "Ảnh bìa bài viết",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                if (event.attachments.size > 1) {
+                                    Surface(
+                                        color = Color.Black.copy(alpha = 0.62f),
+                                        shape = RoundedCornerShape(999.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PhotoLibrary,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "1/${event.attachments.size} ảnh",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Borderless Editorial Article Canvas
+                        if (event.description.isNotBlank()) {
+                            HorizontalDivider(
+                                thickness = 0.75.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            SelectionContainer {
+                                EditorialRichArticleBody(
+                                    rawText = event.description,
+                                    fontStyle = uiState.readerFontStyle,
+                                    textSize = uiState.readerTextSize,
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
                             }
                         }
 

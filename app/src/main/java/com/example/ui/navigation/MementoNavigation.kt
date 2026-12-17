@@ -363,7 +363,11 @@ fun MementoAppShell(
                     ) { backStackEntry ->
                         val eventId = backStackEntry.arguments?.getLong("eventId") ?: -1L
                         val vm: EventDetailViewModel = viewModel(
-                            factory = EventDetailViewModel.Factory(appContainer.repository, eventId)
+                            factory = EventDetailViewModel.Factory(
+                                repository = appContainer.repository,
+                                eventId = eventId,
+                                preferences = appContainer.preferences
+                            )
                         )
                         EventDetailScreen(
                             viewModel = vm,

@@ -35,6 +35,17 @@ enum class BackupHistoryStatus(val labelVi: String) {
     FAILURE("Thất bại")
 }
 
+enum class ReaderFontStyle(val labelVi: String) {
+    MODERN("Hiện đại"),
+    EDITORIAL("Văn học")
+}
+
+enum class ReaderTextSize(val labelVi: String, val bodySp: Int, val lineHeightSp: Int) {
+    COMPACT("Nhỏ", 15, 24),
+    MEDIUM("Vừa", 17, 27),
+    LARGE("Lớn", 19, 30)
+}
+
 data class BackupHistoryState(
     val timestamp: Long? = null,
     val fileName: String? = null,
@@ -76,7 +87,9 @@ data class AppSettingsState(
     val isPhotoOptimizationEnabled: Boolean = true,
     val lastBackupTimestamp: Long? = null,
     val backupHistory: BackupHistoryState = BackupHistoryState(),
-    val autoBackup: AutoBackupSettingsState = AutoBackupSettingsState()
+    val autoBackup: AutoBackupSettingsState = AutoBackupSettingsState(),
+    val readerFontStyle: ReaderFontStyle = ReaderFontStyle.MODERN,
+    val readerTextSize: ReaderTextSize = ReaderTextSize.MEDIUM
 )
 
 class MementoPreferences(
@@ -111,6 +124,8 @@ class MementoPreferences(
         val AUTO_BACKUP_LAST_FILENAME = stringPreferencesKey("auto_backup_last_filename")
         val AUTO_BACKUP_LAST_STATUS = stringPreferencesKey("auto_backup_last_status")
         val AUTO_BACKUP_LAST_MESSAGE = stringPreferencesKey("auto_backup_last_message")
+        val READER_FONT_STYLE = stringPreferencesKey("reader_font_style")
+        val READER_TEXT_SIZE = stringPreferencesKey("reader_text_size")
     }
 
     val settingsFlow: Flow<AppSettingsState> = context.mementoDataStore.data.map { prefs ->
@@ -171,7 +186,13 @@ class MementoPreferences(
                 lastRunFileName = prefs[Keys.AUTO_BACKUP_LAST_FILENAME],
                 lastRunStatus = autoStatus,
                 lastRunMessage = prefs[Keys.AUTO_BACKUP_LAST_MESSAGE]
-            )
+            ),
+            readerFontStyle = ReaderFontStyle.entries
+                .firstOrNull { it.name == prefs[Keys.READER_FONT_STYLE] }
+                ?: ReaderFontStyle.MODERN,
+            readerTextSize = ReaderTextSize.entries
+                .firstOrNull { it.name == prefs[Keys.READER_TEXT_SIZE] }
+                ?: ReaderTextSize.MEDIUM
         )
     }
 
@@ -222,6 +243,18 @@ class MementoPreferences(
     suspend fun setPhotoOptimizationEnabled(enabled: Boolean) {
         context.mementoDataStore.edit { prefs ->
             prefs[Keys.PHOTO_OPTIMIZATION_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setReaderFontStyle(style: ReaderFontStyle) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.READER_FONT_STYLE] = style.name
+        }
+    }
+
+    suspend fun setReaderTextSize(size: ReaderTextSize) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.READER_TEXT_SIZE] = size.name
         }
     }
 

@@ -503,4 +503,65 @@ class MementoCoreUnitTest {
         assertTrue(singleName.startsWith("MEMENTO_") && singleName.endsWith(".png"))
         assertTrue(multiName.startsWith("MEMENTO_") && multiName.endsWith("_2.jpg"))
     }
+
+    @Test
+    fun mementoRichTextParsesBlocksInlineStylesAndToolbarEditsSafely() {
+        val sample = """
+            # Kỷ niệm mùa thu
+            ## Buổi sáng ở Đà Lạt
+            > Không khí se lạnh nhưng lòng thật ấm áp.
+            > Tách cà phê bên đồi thông.
+
+            - Dạo bộ quanh hồ
+            * Chụp ảnh bình minh
+
+            Hôm nay là **ngày thật đẹp** với *những dòng chữ* và dấu * chưa đóng.
+        """.trimIndent()
+
+        val blocks = com.example.util.MementoRichText.parseBlocks(sample)
+        assertEquals(6, blocks.size)
+        assertEquals(com.example.util.RichTextBlock.Heading(1, "Kỷ niệm mùa thu"), blocks[0])
+        assertEquals(com.example.util.RichTextBlock.Heading(2, "Buổi sáng ở Đà Lạt"), blocks[1])
+        assertTrue(blocks[2] is com.example.util.RichTextBlock.Quote)
+        assertEquals(com.example.util.RichTextBlock.Bullet("Dạo bộ quanh hồ"), blocks[3])
+        assertEquals(com.example.util.RichTextBlock.Bullet("Chụp ảnh bình minh"), blocks[4])
+        assertTrue(blocks[5] is com.example.util.RichTextBlock.Paragraph)
+
+        val inline = com.example.util.MementoRichText.parseInlineAnnotatedString(
+            "Hôm nay **rất vui** và *ấm áp* cùng dấu * lẻ"
+        )
+        assertEquals("Hôm nay rất vui và ấm áp cùng dấu * lẻ", inline.text)
+        assertTrue(inline.spanStyles.any { it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold })
+        assertTrue(inline.spanStyles.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+
+        val preview = com.example.util.MementoRichText.toPlainPreviewText(sample)
+        assertFalse(preview.contains("**"))
+        assertFalse(preview.contains("## "))
+        assertTrue(preview.contains("• Dạo bộ quanh hồ"))
+        assertTrue(preview.contains("“Không khí se lạnh"))
+
+        val stats = com.example.util.MementoRichText.countWords(sample)
+        assertTrue(stats.wordCount > 25)
+        assertEquals(1, stats.estimatedMinutes)
+
+        // Wrap and unwrap bold marker on selection
+        val initial = androidx.compose.ui.text.input.TextFieldValue(
+            text = "Xin chào bạn",
+            selection = androidx.compose.ui.text.TextRange(4, 8) // "chào"
+        )
+        val wrapped = com.example.util.MementoRichText.applyInlineWrap(initial, "**")
+        assertEquals("Xin **chào** bạn", wrapped.text)
+        val unwrapped = com.example.util.MementoRichText.applyInlineWrap(wrapped, "**")
+        assertEquals("Xin chào bạn", unwrapped.text)
+
+        // Toggle heading prefix on current line
+        val lineVal = androidx.compose.ui.text.input.TextFieldValue(
+            text = "Đoạn một\nTiêu đề mới",
+            selection = androidx.compose.ui.text.TextRange(12)
+        )
+        val headed = com.example.util.MementoRichText.toggleLinePrefix(lineVal, "## ")
+        assertEquals("Đoạn một\n## Tiêu đề mới", headed.text)
+        val unheaded = com.example.util.MementoRichText.toggleLinePrefix(headed, "## ")
+        assertEquals("Đoạn một\nTiêu đề mới", unheaded.text)
+    }
 }

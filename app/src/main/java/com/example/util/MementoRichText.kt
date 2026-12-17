@@ -1,0 +1,318 @@
+package com.example.util
+
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import java.text.Normalizer
+import kotlin.math.ceil
+
+sealed class RichTextBlock {
+    data class Heading(val level: Int, val text: String) : RichTextBlock()
+    data class Quote(val text: String) : RichTextBlock()
+    data class Bullet(val text: String) : RichTextBlock()
+    data class Paragraph(val text: String) : RichTextBlock()
+}
+
+data class WordCountStats(
+    val wordCount: Int,
+    val estimatedMinutes: Int
+)
+
+object MementoRichText {
+    private val whitespaceRegex = Regex("\\s+")
+
+    fun parseBlocks(rawText: String): List<RichTextBlock> {
+        if (rawText.isBlank()) return emptyList()
+        val normalized = Normalizer.normalize(rawText, Normalizer.Form.NFC)
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+
+        val lines = normalized.split('\n')
+        val blocks = mutableListOf<RichTextBlock>()
+        val paragraphLines = mutableListOf<String>()
+        val quoteLines = mutableListOf<String>()
+
+        fun flushParagraph() {
+            if (paragraphLines.isNotEmpty()) {
+                val joined = paragraphLines.joinToString("\n").trim()
+                if (joined.isNotEmpty()) {
+                    blocks.add(RichTextBlock.Paragraph(joined))
+                }
+                paragraphLines.clear()
+            }
+        }
+
+        fun flushQuote() {
+            if (quoteLines.isNotEmpty()) {
+                val joined = quoteLines.joinToString("\n").trim()
+                if (joined.isNotEmpty()) {
+                    blocks.add(RichTextBlock.Quote(joined))
+                }
+                quoteLines.clear()
+            }
+        }
+
+        for (rawLine in lines) {
+            val trimmedStart = rawLine.trimStart()
+            when {
+                trimmedStart.isBlank() -> {
+                    flushQuote()
+                    flushParagraph()
+                }
+                trimmedStart.startsWith("## ") -> {
+                    flushQuote()
+                    flushParagraph()
+                    val content = trimmedStart.removePrefix("## ").trim()
+                    if (content.isNotEmpty()) {
+                        blocks.add(RichTextBlock.Heading(level = 2, text = content))
+                    }
+                }
+                trimmedStart.startsWith("# ") -> {
+                    flushQuote()
+                    flushParagraph()
+                    val content = trimmedStart.removePrefix("# ").trim()
+                    if (content.isNotEmpty()) {
+                        blocks.add(RichTextBlock.Heading(level = 1, text = content))
+                    }
+                }
+                trimmedStart.startsWith(">") && (trimmedStart.length == 1 || trimmedStart[1] == ' ') -> {
+                    flushParagraph()
+                    val content = if (trimmedStart.startsWith("> ")) {
+                        trimmedStart.removePrefix("> ")
+                    } else {
+                        trimmedStart.removePrefix(">")
+                    }
+                    quoteLines.add(content)
+                }
+                trimmedStart.startsWith("- ") || trimmedStart.startsWith("* ") -> {
+                    flushQuote()
+                    flushParagraph()
+                    val content = trimmedStart.substring(2).trim()
+                    if (content.isNotEmpty()) {
+                        blocks.add(RichTextBlock.Bullet(content))
+                    }
+                }
+                else -> {
+                    flushQuote()
+                    paragraphLines.add(rawLine.trimEnd())
+                }
+            }
+        }
+
+        flushQuote()
+        flushParagraph()
+        return blocks
+    }
+
+    fun parseInlineAnnotatedString(rawText: String): AnnotatedString {
+        if (rawText.isEmpty()) return AnnotatedString("")
+        val text = Normalizer.normalize(rawText, Normalizer.Form.NFC)
+        return buildAnnotatedString {
+            var i = 0
+            while (i < text.length) {
+                if (i + 1 < text.length && text[i] == '*' && text[i + 1] == '*') {
+                    val closeIdx = text.indexOf("**", startIndex = i + 2)
+                    if (closeIdx > i + 2) {
+                        val inner = text.substring(i + 2, closeIdx)
+                        val startPos = length
+                        append(parseInlineItalicOnly(inner))
+                        addStyle(
+                            style = SpanStyle(fontWeight = FontWeight.Bold),
+                            start = startPos,
+                            end = length
+                        )
+                        i = closeIdx + 2
+                        continue
+                    }
+                }
+                if (text[i] == '*') {
+                    val closeIdx = findClosingSingleAsterisk(text, startIndex = i + 1)
+                    if (closeIdx > i + 1) {
+                        val inner = text.substring(i + 1, closeIdx)
+                        val startPos = length
+                        append(inner)
+                        addStyle(
+                            style = SpanStyle(fontStyle = FontStyle.Italic),
+                            start = startPos,
+                            end = length
+                        )
+                        i = closeIdx + 1
+                        continue
+                    }
+                }
+                append(text[i])
+                i++
+            }
+        }
+    }
+
+    private fun parseInlineItalicOnly(inner: String): AnnotatedString {
+        return buildAnnotatedString {
+            var i = 0
+            while (i < inner.length) {
+                if (inner[i] == '*') {
+                    val closeIdx = findClosingSingleAsterisk(inner, startIndex = i + 1)
+                    if (closeIdx > i + 1) {
+                        val startPos = length
+                        append(inner.substring(i + 1, closeIdx))
+                        addStyle(
+                            style = SpanStyle(fontStyle = FontStyle.Italic),
+                            start = startPos,
+                            end = length
+                        )
+                        i = closeIdx + 1
+                        continue
+                    }
+                }
+                append(inner[i])
+                i++
+            }
+        }
+    }
+
+    private fun findClosingSingleAsterisk(text: String, startIndex: Int): Int {
+        var idx = startIndex
+        while (idx < text.length) {
+            if (text[idx] == '*') {
+                val nextIsStar = idx + 1 < text.length && text[idx + 1] == '*'
+                val prevIsStar = idx > 0 && text[idx - 1] == '*'
+                if (!nextIsStar && !prevIsStar) {
+                    return idx
+                }
+                if (nextIsStar) {
+                    idx += 2
+                    continue
+                }
+            }
+            if (text[idx] == '\n') return -1
+            idx++
+        }
+        return -1
+    }
+
+    fun toPlainPreviewText(rawText: String): String {
+        if (rawText.isBlank()) return ""
+        val blocks = parseBlocks(rawText)
+        if (blocks.isEmpty()) return rawText.trim()
+        return blocks.joinToString("\n") { block ->
+            when (block) {
+                is RichTextBlock.Heading -> parseInlineAnnotatedString(block.text).text
+                is RichTextBlock.Quote -> "“${parseInlineAnnotatedString(block.text).text}”"
+                is RichTextBlock.Bullet -> "• ${parseInlineAnnotatedString(block.text).text}"
+                is RichTextBlock.Paragraph -> parseInlineAnnotatedString(block.text).text
+            }
+        }
+    }
+
+    fun countWords(rawText: String): WordCountStats {
+        val plain = toPlainPreviewText(rawText)
+        if (plain.isBlank()) return WordCountStats(wordCount = 0, estimatedMinutes = 0)
+        val count = plain
+            .split(whitespaceRegex)
+            .count { token -> token.any { it.isLetterOrDigit() } }
+        val minutes = if (count == 0) 0 else ceil(count / 200.0).toInt().coerceAtLeast(1)
+        return WordCountStats(wordCount = count, estimatedMinutes = minutes)
+    }
+
+    fun formatFeedWordMeta(rawText: String): String? {
+        val stats = countWords(rawText)
+        if (stats.wordCount < 25) return null
+        return if (stats.wordCount >= 180) {
+            "${stats.wordCount} từ • ${stats.estimatedMinutes} phút đọc"
+        } else {
+            "${stats.wordCount} từ"
+        }
+    }
+
+    fun applyInlineWrap(value: TextFieldValue, marker: String): TextFieldValue {
+        val text = value.text
+        val selStart = minOf(value.selection.start, value.selection.end).coerceIn(0, text.length)
+        val selEnd = maxOf(value.selection.start, value.selection.end).coerceIn(0, text.length)
+
+        if (selStart == selEnd) {
+            val inserted = "$marker$marker"
+            val newText = text.substring(0, selStart) + inserted + text.substring(selEnd)
+            val cursor = selStart + marker.length
+            return TextFieldValue(
+                text = newText,
+                selection = TextRange(cursor)
+            )
+        }
+
+        val selected = text.substring(selStart, selEnd)
+        val canUnwrapInner = selected.length > marker.length * 2 &&
+            selected.startsWith(marker) &&
+            selected.endsWith(marker)
+        if (canUnwrapInner) {
+            val unwrapped = selected.substring(marker.length, selected.length - marker.length)
+            val newText = text.substring(0, selStart) + unwrapped + text.substring(selEnd)
+            return TextFieldValue(
+                text = newText,
+                selection = TextRange(selStart, selStart + unwrapped.length)
+            )
+        }
+
+        val hasOuterPrefix = selStart >= marker.length &&
+            text.substring(selStart - marker.length, selStart) == marker
+        val hasOuterSuffix = selEnd + marker.length <= text.length &&
+            text.substring(selEnd, selEnd + marker.length) == marker
+        if (hasOuterPrefix && hasOuterSuffix) {
+            val newText = text.substring(0, selStart - marker.length) +
+                selected +
+                text.substring(selEnd + marker.length)
+            val newStart = selStart - marker.length
+            return TextFieldValue(
+                text = newText,
+                selection = TextRange(newStart, newStart + selected.length)
+            )
+        }
+
+        val newText = text.substring(0, selStart) + marker + selected + marker + text.substring(selEnd)
+        return TextFieldValue(
+            text = newText,
+            selection = TextRange(selStart + marker.length, selEnd + marker.length)
+        )
+    }
+
+    fun toggleLinePrefix(value: TextFieldValue, prefix: String): TextFieldValue {
+        val text = value.text
+        val selStart = minOf(value.selection.start, value.selection.end).coerceIn(0, text.length)
+        val selEnd = maxOf(value.selection.start, value.selection.end).coerceIn(0, text.length)
+
+        val lineStart = text.lastIndexOf('\n', (selStart - 1).coerceAtLeast(0)).let { idx ->
+            if (selStart == 0 || idx < 0) 0 else idx + 1
+        }
+        val lineEnd = text.indexOf('\n', selEnd).let { idx ->
+            if (idx < 0) text.length else idx
+        }
+
+        val blockSlice = text.substring(lineStart, lineEnd)
+        val lines = blockSlice.split('\n')
+        val knownPrefixes = listOf("## ", "# ", "> ", "- ")
+        val allHaveTargetPrefix = lines.all { it.startsWith(prefix) }
+
+        val updatedLines = lines.map { line ->
+            if (allHaveTargetPrefix) {
+                line.removePrefix(prefix)
+            } else {
+                val stripped = knownPrefixes.firstOrNull { line.startsWith(it) }
+                    ?.let { line.removePrefix(it) }
+                    ?: line
+                prefix + stripped
+            }
+        }
+
+        val replaced = updatedLines.joinToString("\n")
+        val newText = text.substring(0, lineStart) + replaced + text.substring(lineEnd)
+        val delta = replaced.length - blockSlice.length
+        val newCursor = (selEnd + delta).coerceIn(lineStart, lineStart + replaced.length)
+        return TextFieldValue(
+            text = newText,
+            selection = TextRange(newCursor)
+        )
+    }
+}

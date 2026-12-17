@@ -87,6 +87,8 @@ import com.example.data.local.ImportanceLevel
 import com.example.data.storage.BackupArchiveNaming
 import com.example.data.storage.PhotoExportHelper
 import com.example.data.storage.PhotoFileMetadata
+import com.example.data.preferences.ReaderFontStyle
+import com.example.data.preferences.ReaderTextSize
 import com.example.ui.theme.ImportanceImportantBgDark
 import com.example.ui.theme.ImportanceImportantBgLight
 import com.example.ui.theme.ImportanceImportantDark
@@ -103,6 +105,7 @@ import com.example.ui.theme.NavyDeep
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.SkySecondary
 import com.example.util.CategoryIconMapper
+import com.example.util.MementoRichText
 import java.io.File
 
 @Composable
@@ -263,22 +266,30 @@ fun EventCard(
         ImportanceLevel.NORMAL -> MaterialTheme.colorScheme.outlineVariant
     }
 
-    val firstAvailablePhoto by produceState<File?>(
-        initialValue = null,
+    val availablePhotos by produceState<List<File>>(
+        initialValue = emptyList(),
         key1 = event.attachments
     ) {
         value = if (event.attachments.isEmpty()) {
-            null
+            emptyList()
         } else {
             withContext(Dispatchers.IO) {
                 event.attachments
                     .asSequence()
                     .map { File(it) }
-                    .firstOrNull { it.exists() && it.isFile }
+                    .filter { it.exists() && it.isFile }
+                    .toList()
             }
         }
     }
-    var thumbnailLoadError by remember(firstAvailablePhoto?.path) { mutableStateOf(false) }
+    var isExpanded by remember(event.id) { mutableStateOf(false) }
+    var hasOverflowingText by remember(event.id, event.description) { mutableStateOf(false) }
+    val plainPreview = remember(event.description) {
+        MementoRichText.toPlainPreviewText(event.description)
+    }
+    val feedWordMeta = remember(event.description) {
+        MementoRichText.formatFeedWordMeta(event.description)
+    }
 
     Card(
         modifier = modifier
@@ -373,166 +384,173 @@ fun EventCard(
                     }
                 }
 
-                // Lower content row: justified description + metadata badges on the left,
-                // right-aligned thumbnail positioned lower to balance cleanly with event content
-                val photoFile = firstAvailablePhoto
-                val showThumbnail = photoFile != null && !thumbnailLoadError
+                val showPhotos = availablePhotos.isNotEmpty()
                 val hasBadges = category != null ||
                     event.importance != ImportanceLevel.NORMAL ||
                     event.completedAt != null ||
-                    (event.attachments.isNotEmpty() && !showThumbnail)
+                    feedWordMeta != null ||
+                    (event.attachments.isNotEmpty() && !showPhotos)
 
-                if (event.description.isNotBlank() || hasBadges || showThumbnail) {
-                    Row(
+                if (highlightedDescription != null) {
+                    if (!contentMatchLabel.isNullOrBlank()) {
+                        Text(
+                            text = contentMatchLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = highlightedDescription,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Justify,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else if (plainPreview.isNotBlank()) {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Bottom
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (highlightedDescription != null) {
-                                if (!contentMatchLabel.isNullOrBlank()) {
-                                    Text(
-                                        text = contentMatchLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-                                Text(
-                                    text = highlightedDescription,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.Justify,
-                                    maxLines = 4,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else if (event.description.isNotBlank()) {
-                                Text(
-                                    text = event.description,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Justify,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                        if (isExpanded) {
+                            EditorialRichArticleBody(
+                                rawText = event.description,
+                                fontStyle = ReaderFontStyle.MODERN,
+                                textSize = ReaderTextSize.COMPACT,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Text(
+                                text = plainPreview,
+                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Justify,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                onTextLayout = { result ->
+                                    if (result.hasVisualOverflow) {
+                                        hasOverflowingText = true
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
-                            if (hasBadges) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (category != null) {
-                                        CategoryBadge(category = category)
-                                    }
-                                    if (event.importance != ImportanceLevel.NORMAL) {
-                                        ImportanceBadge(importance = event.importance)
-                                    }
-                                    if (event.completedAt != null) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                                            shape = RoundedCornerShape(999.dp),
-                                            border = BorderStroke(
-                                                0.5.dp,
-                                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
-                                            )
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.tertiary,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = "Hoàn thành",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
-                                    }
-                                    if (event.attachments.isNotEmpty() && !showThumbnail) {
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = RoundedCornerShape(999.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PhotoLibrary,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(13.dp)
-                                                )
-                                                Text(
-                                                    text = "${event.attachments.size} ảnh",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
+                        if (hasOverflowingText || isExpanded) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isExpanded) "Thu gọn" else "Xem thêm",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { isExpanded = !isExpanded }
+                                        .padding(vertical = 2.dp, horizontal = 2.dp)
+                                        .testTag("event_card_expand_${event.id}")
+                                )
+                                if (isExpanded) {
+                                    Text(
+                                        text = "Mở trang đọc →",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Medium
+                                    )
                                 }
                             }
                         }
+                    }
+                }
 
-                        if (showThumbnail && photoFile != null) {
-                            val context = LocalContext.current
-                            val thumbnailRequest = remember(photoFile.path, context) {
-                                ImageRequest.Builder(context)
-                                    .data(photoFile)
-                                    .size(216, 216)
-                                    .crossfade(true)
-                                    .build()
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 6.dp)
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(14.dp)
-                                    )
-                            ) {
-                                AsyncImage(
-                                    model = thumbnailRequest,
-                                    contentDescription = "Ảnh thu nhỏ sự kiện",
-                                    contentScale = ContentScale.Crop,
-                                    onError = { thumbnailLoadError = true },
-                                    modifier = Modifier.fillMaxSize()
+                if (showPhotos) {
+                    FeedPhotoShowcase(
+                        photoFiles = availablePhotos,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (hasBadges) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (category != null) {
+                            CategoryBadge(category = category)
+                        }
+                        if (event.importance != ImportanceLevel.NORMAL) {
+                            ImportanceBadge(importance = event.importance)
+                        }
+                        if (event.completedAt != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(
+                                    0.5.dp,
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.28f)
                                 )
-                                if (event.attachments.size > 1) {
-                                    Surface(
-                                        color = Color.Black.copy(alpha = 0.65f),
-                                        shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(4.dp)
-                                    ) {
-                                        Text(
-                                            text = "+${event.attachments.size - 1}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                        )
-                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Hoàn thành",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        if (feedWordMeta != null) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Text(
+                                    text = feedWordMeta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        if (event.attachments.isNotEmpty() && !showPhotos) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(999.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PhotoLibrary,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "${event.attachments.size} ảnh",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
