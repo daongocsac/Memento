@@ -244,6 +244,10 @@ class MediaStorageManager(private val context: Context) : PhotoStorage {
     }
 
     suspend fun clearAllPhotos() = withContext(Dispatchers.IO) {
+        clearAllPhotosBlocking()
+    }
+
+    fun clearAllPhotosBlocking() {
         photosDir.listFiles()?.forEach { it.delete() }
     }
 

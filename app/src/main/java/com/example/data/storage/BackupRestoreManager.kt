@@ -418,7 +418,10 @@ class BackupRestoreManager(
 
         onProgress(BackupProgressStep.CREATING_SNAPSHOT)
         val stagedDbFile = File(stagingDir, MementoDatabase.DATABASE_NAME)
-        MementoDatabase.createConsistentSnapshot(context, stagedDbFile)
+        val didReopen = MementoDatabase.createConsistentSnapshot(context, stagedDbFile)
+        if (didReopen) {
+            onDatabaseReplaced()
+        }
         val (snapshotEventCount, snapshotCategoryCount) =
             MementoDatabase.validateSqliteDatabaseFile(stagedDbFile)
 
@@ -700,39 +703,41 @@ class BackupRestoreManager(
         }
         val safetyDbFile = File(safetyDir, MementoDatabase.DATABASE_NAME)
         val safetyPhotosDir = File(safetyDir, "event_photos").apply { mkdirs() }
-        val liveDbFile = context.getDatabasePath(MementoDatabase.DATABASE_NAME)
         val livePhotosDir = mediaStorageManager.getPhotosDirectory()
         var hadExistingDb = false
 
         try {
+            // Remap attachment paths on the isolated staged DB BEFORE touching the live Room DB
+            remapAttachmentPathsInRestoredDb(prepared.stagedDbFile, livePhotosDir)
+
             onProgress(RestoreProgressStep.CREATING_SAFETY_BACKUP)
-            if (liveDbFile.exists() && liveDbFile.length() > 0L) {
-                MementoDatabase.createConsistentSnapshot(context, safetyDbFile)
-                hadExistingDb = true
-            }
-            livePhotosDir.listFiles()?.forEach { photo ->
-                if (photo.isFile) {
-                    photo.copyTo(File(safetyPhotosDir, photo.name), overwrite = true)
+            val reopened = MementoDatabase.replaceDatabaseSafely(context) { liveDbFile ->
+                if (liveDbFile.exists() && liveDbFile.length() > 0L) {
+                    MementoDatabase.copyDatabaseFileWithWalCleanup(liveDbFile, safetyDbFile)
+                    hadExistingDb = true
                 }
-            }
-
-            onProgress(RestoreProgressStep.REPLACING_DATA)
-            MementoDatabase.closeInstance()
-            deleteDatabaseFiles(liveDbFile)
-            liveDbFile.parentFile?.mkdirs()
-            prepared.stagedDbFile.copyTo(liveDbFile, overwrite = true)
-
-            mediaStorageManager.clearAllPhotos()
-            prepared.stagedPhotosDir.listFiles()?.forEach { photo ->
-                if (photo.isFile) {
-                    photo.copyTo(File(livePhotosDir, photo.name), overwrite = true)
+                livePhotosDir.listFiles()?.forEach { photo ->
+                    if (photo.isFile) {
+                        photo.copyTo(File(safetyPhotosDir, photo.name), overwrite = true)
+                    }
                 }
+
+                onProgress(RestoreProgressStep.REPLACING_DATA)
+                MementoDatabase.deleteDatabaseAndCompanionFiles(liveDbFile)
+                liveDbFile.parentFile?.mkdirs()
+                prepared.stagedDbFile.copyTo(liveDbFile, overwrite = true)
+                liveDbFile.setWritable(true)
+
+                mediaStorageManager.clearAllPhotosBlocking()
+                prepared.stagedPhotosDir.listFiles()?.forEach { photo ->
+                    if (photo.isFile) {
+                        photo.copyTo(File(livePhotosDir, photo.name), overwrite = true)
+                    }
+                }
+
+                onProgress(RestoreProgressStep.REOPENING_DATABASE)
             }
 
-            remapAttachmentPathsInRestoredDb(liveDbFile, livePhotosDir)
-
-            onProgress(RestoreProgressStep.REOPENING_DATABASE)
-            val reopened = MementoDatabase.reopen(context)
             val verifiedEvents = reopened.eventDao().getAllEventsOnce()
             val verifiedCategories = reopened.categoryDao().getAllCategoriesOnce()
 
@@ -763,18 +768,19 @@ class BackupRestoreManager(
         } catch (e: Exception) {
             // Rollback safely to preserve existing user data
             try {
-                MementoDatabase.closeInstance()
-                deleteDatabaseFiles(liveDbFile)
-                if (hadExistingDb && safetyDbFile.exists()) {
-                    safetyDbFile.copyTo(liveDbFile, overwrite = true)
-                }
-                mediaStorageManager.clearAllPhotos()
-                safetyPhotosDir.listFiles()?.forEach { photo ->
-                    if (photo.isFile) {
-                        photo.copyTo(File(livePhotosDir, photo.name), overwrite = true)
+                MementoDatabase.replaceDatabaseSafely(context) { liveDbFile ->
+                    MementoDatabase.deleteDatabaseAndCompanionFiles(liveDbFile)
+                    if (hadExistingDb && safetyDbFile.exists()) {
+                        safetyDbFile.copyTo(liveDbFile, overwrite = true)
+                        liveDbFile.setWritable(true)
+                    }
+                    mediaStorageManager.clearAllPhotosBlocking()
+                    safetyPhotosDir.listFiles()?.forEach { photo ->
+                        if (photo.isFile) {
+                            photo.copyTo(File(livePhotosDir, photo.name), overwrite = true)
+                        }
                     }
                 }
-                MementoDatabase.reopen(context)
                 onDatabaseReplaced()
             } catch (_: Exception) {
             }
@@ -1058,9 +1064,11 @@ class BackupRestoreManager(
         }
     }
 
-    private fun remapAttachmentPathsInRestoredDb(liveDbFile: File, livePhotosDir: File) {
+    private fun remapAttachmentPathsInRestoredDb(dbFile: File, livePhotosDir: File) {
+        dbFile.setWritable(true)
+        MementoDatabase.deleteCompanionWalFiles(dbFile)
         val db = SQLiteDatabase.openDatabase(
-            liveDbFile.absolutePath,
+            dbFile.absolutePath,
             null,
             SQLiteDatabase.OPEN_READWRITE
         )
@@ -1097,20 +1105,12 @@ class BackupRestoreManager(
             } finally {
                 sqlite.endTransaction()
             }
-        }
-    }
-
-    private fun deleteDatabaseFiles(liveDbFile: File) {
-        listOf(
-            liveDbFile,
-            File("${liveDbFile.absolutePath}-wal"),
-            File("${liveDbFile.absolutePath}-shm"),
-            File("${liveDbFile.absolutePath}-journal")
-        ).forEach { file ->
-            if (file.exists()) {
-                file.delete()
+            try {
+                sqlite.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            } catch (_: Exception) {
             }
         }
+        MementoDatabase.deleteCompanionWalFiles(dbFile)
     }
 
     private fun queryDisplayName(uri: Uri): String? {

@@ -8,10 +8,6 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import java.io.File
 
 @Database(
@@ -114,14 +110,11 @@ abstract class MementoDatabase : RoomDatabase() {
             )
                 .addMigrations(MIGRATION_1_2)
                 .addCallback(object : Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        super.onCreate(db)
-                        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                            INSTANCE?.categoryDao()?.let { dao ->
-                                if (dao.countCategories() == 0) {
-                                    dao.insertCategories(defaultCategories)
-                                }
-                            }
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        try {
+                            db.query("PRAGMA busy_timeout = 5000").use { it.moveToFirst() }
+                        } catch (_: Exception) {
                         }
                     }
                 })
@@ -150,52 +143,119 @@ abstract class MementoDatabase : RoomDatabase() {
         }
 
         fun reopen(context: Context): MementoDatabase {
-            closeInstance()
-            return getInstance(context)
+            synchronized(this) {
+                closeInstance()
+                return getInstance(context)
+            }
+        }
+
+        fun replaceDatabaseSafely(
+            context: Context,
+            swapBlock: (liveDbFile: File) -> Unit
+        ): MementoDatabase {
+            synchronized(this) {
+                closeInstance()
+                val liveDbFile = context.getDatabasePath(DATABASE_NAME)
+                swapBlock(liveDbFile)
+                return reopen(context)
+            }
+        }
+
+        fun copyDatabaseFileWithWalCleanup(sourceDbFile: File, destFile: File) {
+            destFile.parentFile?.mkdirs()
+            deleteCompanionWalFiles(destFile)
+            sourceDbFile.copyTo(destFile, overwrite = true)
+            destFile.setWritable(true)
+
+            val sourceWal = File("${sourceDbFile.absolutePath}-wal")
+            val sourceShm = File("${sourceDbFile.absolutePath}-shm")
+            if (sourceWal.exists() && sourceWal.length() > 0L) {
+                val destWal = File("${destFile.absolutePath}-wal")
+                val destShm = File("${destFile.absolutePath}-shm")
+                sourceWal.copyTo(destWal, overwrite = true)
+                if (sourceShm.exists()) {
+                    sourceShm.copyTo(destShm, overwrite = true)
+                }
+                try {
+                    SQLiteDatabase.openDatabase(
+                        destFile.absolutePath,
+                        null,
+                        SQLiteDatabase.OPEN_READWRITE
+                    ).use { standalone ->
+                        standalone.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)
+                            .use { it.moveToFirst() }
+                    }
+                } finally {
+                    deleteCompanionWalFiles(destFile)
+                }
+            }
+        }
+
+        fun deleteDatabaseAndCompanionFiles(dbFile: File) {
+            if (dbFile.exists()) {
+                dbFile.delete()
+            }
+            deleteCompanionWalFiles(dbFile)
+        }
+
+        fun deleteCompanionWalFiles(dbFile: File) {
+            listOf(
+                File("${dbFile.absolutePath}-wal"),
+                File("${dbFile.absolutePath}-shm"),
+                File("${dbFile.absolutePath}-journal")
+            ).forEach { file ->
+                if (file.exists()) {
+                    file.delete()
+                }
+            }
         }
 
         /**
          * Creates a consistent, self-contained SQLite database snapshot while WAL mode may be active.
-         * Uses SQLite VACUUM INTO when supported (SQLite >= 3.27.0), falling back safely to
-         * WAL truncation checkpoint inside a synchronized database lock on older Android devices.
+         * Uses SQLite VACUUM INTO when supported (SQLite >= 3.27.0), and otherwise closes Room cleanly
+         * outside any transaction so all WAL frames are checkpointed before copying the database file.
+         *
+         * @return true if Room had to be closed and reopened during fallback snapshot creation.
          */
-        fun createConsistentSnapshot(context: Context, destFile: File) {
+        fun createConsistentSnapshot(context: Context, destFile: File): Boolean {
             synchronized(this) {
                 destFile.parentFile?.mkdirs()
-                if (destFile.exists()) {
-                    destFile.delete()
-                }
+                deleteDatabaseAndCompanionFiles(destFile)
+
                 val db = getInstance(context).openHelper.writableDatabase
-                db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+                try {
+                    db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+                } catch (_: Exception) {
+                }
 
                 val supportsVacuumInto = isVacuumIntoSupported(db)
-                var snapshotWritten = false
                 if (supportsVacuumInto) {
                     try {
                         val escapedPath = destFile.absolutePath.replace("'", "''")
                         db.execSQL("VACUUM INTO '$escapedPath'")
-                        snapshotWritten = destFile.exists() && destFile.length() > 0L
-                    } catch (_: Exception) {
-                        if (destFile.exists()) destFile.delete()
-                    }
-                }
-
-                if (!snapshotWritten) {
-                    db.beginTransaction()
-                    try {
-                        db.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
-                        val liveDbFile = context.getDatabasePath(DATABASE_NAME)
-                        if (!liveDbFile.exists() || liveDbFile.length() == 0L) {
-                            throw IllegalStateException("Không tìm thấy tệp cơ sở dữ liệu nguồn.")
+                        if (destFile.exists() && destFile.length() > 0L) {
+                            validateSqliteDatabaseFile(destFile)
+                            return false
                         }
-                        liveDbFile.copyTo(destFile, overwrite = true)
-                        db.setTransactionSuccessful()
-                    } finally {
-                        db.endTransaction()
+                    } catch (_: Exception) {
+                        deleteDatabaseAndCompanionFiles(destFile)
                     }
                 }
 
-                validateSqliteDatabaseFile(destFile)
+                // Fallback for SQLite < 3.27.0 (e.g. Android 7/8/9 & PC emulators) or locked VACUUM INTO:
+                // Never run PRAGMA wal_checkpoint inside beginTransaction() — close Room cleanly first.
+                closeInstance()
+                try {
+                    val liveDbFile = context.getDatabasePath(DATABASE_NAME)
+                    if (!liveDbFile.exists() || liveDbFile.length() == 0L) {
+                        throw IllegalStateException("Không tìm thấy tệp cơ sở dữ liệu nguồn.")
+                    }
+                    copyDatabaseFileWithWalCleanup(liveDbFile, destFile)
+                    validateSqliteDatabaseFile(destFile)
+                } finally {
+                    reopen(context)
+                }
+                return true
             }
         }
 
