@@ -485,4 +485,22 @@ class MementoCoreUnitTest {
         val cleared = detailVm.uiState.first { it.eventWithCategory?.event?.completedAt == null }
         assertNull(cleared.eventWithCategory?.event?.completedAt)
     }
+
+    @Test
+    fun photoExportHelperResolvesMimeExtensionsAndDisplayNames() {
+        val jpgFile = java.io.File("sample_photo.jpg")
+        val pngFile = java.io.File("sample_photo.PNG")
+        val webpFile = java.io.File("sample_photo.webp")
+        val gifFile = java.io.File("sample_photo.gif")
+
+        assertEquals("image/jpeg" to "jpg", com.example.data.storage.PhotoExportHelper.resolveMimeAndExtension(jpgFile))
+        assertEquals("image/png" to "png", com.example.data.storage.PhotoExportHelper.resolveMimeAndExtension(pngFile))
+        assertEquals("image/webp" to "webp", com.example.data.storage.PhotoExportHelper.resolveMimeAndExtension(webpFile))
+        assertEquals("image/gif" to "gif", com.example.data.storage.PhotoExportHelper.resolveMimeAndExtension(gifFile))
+
+        val singleName = com.example.data.storage.PhotoExportHelper.buildExportFileName(pngFile, 1_760_000_000_000L)
+        val multiName = com.example.data.storage.PhotoExportHelper.buildExportFileName(jpgFile, 1_760_000_000_000L, index = 2)
+        assertTrue(singleName.startsWith("MEMENTO_") && singleName.endsWith(".png"))
+        assertTrue(multiName.startsWith("MEMENTO_") && multiName.endsWith("_2.jpg"))
+    }
 }

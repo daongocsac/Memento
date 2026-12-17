@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,14 +33,21 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -45,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,10 +79,14 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.data.local.CategoryEntity
 import com.example.data.local.EventWithCategory
 import com.example.data.local.ImportanceLevel
+import com.example.data.storage.BackupArchiveNaming
+import com.example.data.storage.PhotoExportHelper
+import com.example.data.storage.PhotoFileMetadata
 import com.example.ui.theme.ImportanceImportantBgDark
 import com.example.ui.theme.ImportanceImportantBgLight
 import com.example.ui.theme.ImportanceImportantDark
@@ -531,11 +547,64 @@ fun EventCard(
 fun FullScreenPhotoViewerDialog(
     photoPaths: List<String>,
     initialIndex: Int = 0,
+    onSuppressNextAutoLock: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     if (photoPaths.isEmpty()) return
     val safeInitial = initialIndex.coerceIn(0, photoPaths.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeInitial) { photoPaths.size }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val currentPath = photoPaths.getOrNull(pagerState.currentPage).orEmpty()
+    val currentMetadata by produceState<PhotoFileMetadata?>(
+        initialValue = null,
+        key1 = currentPath
+    ) {
+        value = if (currentPath.isBlank()) null else PhotoExportHelper.inspectPhotoFile(currentPath)
+    }
+
+    var isSaving by remember { mutableStateOf(false) }
+    var saveStatusMessage by remember(pagerState.currentPage) { mutableStateOf<String?>(null) }
+    var pendingSafFile by remember { mutableStateOf<File?>(null) }
+
+    val safSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/*")
+    ) { destUri ->
+        val source = pendingSafFile
+        pendingSafFile = null
+        if (destUri != null && source != null) {
+            isSaving = true
+            coroutineScope.launch {
+                val ok = PhotoExportHelper.copyPhotoToUri(context, source, destUri)
+                isSaving = false
+                val msg = if (ok) {
+                    "Đã lưu ảnh về thiết bị."
+                } else {
+                    "Không thể lưu ảnh vào vị trí đã chọn."
+                }
+                saveStatusMessage = msg
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun triggerSaveCurrentPhoto(file: File) {
+        if (isSaving) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            isSaving = true
+            coroutineScope.launch {
+                val result = PhotoExportHelper.savePhotosToDeviceGallery(context, listOf(file))
+                isSaving = false
+                saveStatusMessage = result.messageVi
+                Toast.makeText(context, result.messageVi, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            pendingSafFile = file
+            onSuppressNextAutoLock()
+            safSaveLauncher.launch(PhotoExportHelper.buildExportFileName(file))
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -556,15 +625,23 @@ fun FullScreenPhotoViewerDialog(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    val photoFile = File(photoPaths[page])
-                    if (photoFile.exists() && photoFile.isFile) {
+                    val photoFile by produceState<File?>(
+                        initialValue = null,
+                        key1 = photoPaths[page]
+                    ) {
+                        value = withContext(Dispatchers.IO) {
+                            File(photoPaths[page]).takeIf { it.exists() && it.isFile }
+                        }
+                    }
+                    val existing = photoFile
+                    if (existing != null) {
                         AsyncImage(
-                            model = photoFile,
+                            model = existing,
                             contentDescription = "Ảnh sự kiện phóng to ${page + 1}",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(16.dp)
+                                .padding(horizontal = 16.dp, vertical = 72.dp)
                         )
                     } else {
                         Column(
@@ -588,36 +665,120 @@ fun FullScreenPhotoViewerDialog(
                 }
             }
 
-            if (photoPaths.size > 1) {
-                Surface(
-                    color = Color.Black.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(20.dp)
+            // Top Action Bar: page indicator on left, Save & Close on right
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (photoPaths.size > 1) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.62f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${photoPaths.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                } else {
+                    Spacer(modifier = Modifier.width(1.dp))
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "${pagerState.currentPage + 1} / ${photoPaths.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
+                    val activeMeta = currentMetadata
+                    if (activeMeta != null) {
+                        Surface(
+                            onClick = { triggerSaveCurrentPhoto(activeMeta.file) },
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Black.copy(alpha = 0.64f),
+                            contentColor = Color.White,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("photo_viewer_save_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isSaving) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Lưu ảnh về máy",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = if (isSaving) "Đang lưu..." else "Lưu ảnh",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(Color.Black.copy(alpha = 0.62f), CircleShape)
+                            .testTag("photo_viewer_close_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Đóng xem ảnh",
+                            tint = Color.White
+                        )
+                    }
                 }
             }
 
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(20.dp)
-                    .size(48.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Đóng xem ảnh",
-                    tint = Color.White
-                )
+            // Bottom photo info / save feedback pill
+            val activeMeta = currentMetadata
+            val bottomText = saveStatusMessage ?: activeMeta?.let { meta ->
+                val sizeLabel = BackupArchiveNaming.formatFileSizeVi(meta.sizeBytes)
+                if (meta.widthPx != null && meta.heightPx != null) {
+                    "Tệp trong nhật ký • $sizeLabel • ${meta.widthPx}×${meta.heightPx}"
+                } else {
+                    "Tệp trong nhật ký • $sizeLabel"
+                }
+            }
+            if (!bottomText.isNullOrBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.2f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                ) {
+                    Text(
+                        text = bottomText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.92f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }
@@ -631,6 +792,128 @@ fun FullScreenPhotoViewerDialog(
     FullScreenPhotoViewerDialog(
         photoPaths = listOf(photoPath),
         initialIndex = 0,
+        onSuppressNextAutoLock = {},
         onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun DeleteEventConfirmDialog(
+    eventTitle: String,
+    eventDateLabel: String?,
+    photoCount: Int,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = "Bạn có chắc muốn xóa sự kiện này?",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (eventTitle.isNotBlank() || !eventDateLabel.isNullOrBlank() || photoCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (eventTitle.isNotBlank()) {
+                                Text(
+                                    text = eventTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!eventDateLabel.isNullOrBlank()) {
+                                Text(
+                                    text = "Ngày diễn ra: $eventDateLabel",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (photoCount > 0) {
+                                Text(
+                                    text = "• Bao gồm $photoCount ảnh đính kèm sẽ bị xóa khỏi nhật ký",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Cảnh báo: Thao tác này sẽ xóa vĩnh viễn sự kiện và ảnh đính kèm khỏi thiết bị, không thể hoàn tác nếu bạn chưa sao lưu trước đó. Bạn có thực sự muốn xóa không?",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_delete_event_button")
+            ) {
+                Text(
+                    text = "Đúng, xóa vĩnh viễn",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("cancel_delete_event_button")
+            ) {
+                Text("Giữ lại")
+            }
+        }
     )
 }

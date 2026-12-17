@@ -6,6 +6,11 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
+import com.example.data.local.CategoryEntity
+import com.example.data.local.EventEntity
+import com.example.data.local.EventWithCategory
+import com.example.data.local.ImportanceLevel
+import com.example.data.local.MementoConverters
 import com.example.data.local.MementoDatabase
 import com.example.data.preferences.BackupHistoryStatus
 import com.example.data.preferences.MementoPreferences
@@ -76,6 +81,17 @@ data class PreparedRestore(
     val stagedPhotosDir: File,
     val verifiedPhotoNames: Set<String>,
     val summary: RestorePreviewSummary
+)
+
+data class ReadOnlyBackupArchive(
+    val stagingDir: File,
+    val fileName: String,
+    val fileSizeBytes: Long?,
+    val backupCreatedAt: Long,
+    val archiveVersion: Int,
+    val dbSchemaVersion: Int,
+    val events: List<EventWithCategory>,
+    val categories: List<CategoryEntity>
 )
 
 object BackupArchiveNaming {
@@ -771,6 +787,164 @@ class BackupRestoreManager(
 
     fun discardPreparedRestore(prepared: PreparedRestore?) {
         prepared?.stagingDir?.deleteRecursively()
+    }
+
+    suspend fun openReadOnlyArchive(prepared: PreparedRestore): Result<ReadOnlyBackupArchive> =
+        withContext(Dispatchers.IO) {
+            try {
+                val (events, categories) = readArchiveEventsFromSqlite(
+                    dbFile = prepared.stagedDbFile,
+                    photosDir = prepared.stagedPhotosDir
+                )
+                Result.success(
+                    ReadOnlyBackupArchive(
+                        stagingDir = prepared.stagingDir,
+                        fileName = prepared.summary.fileName,
+                        fileSizeBytes = prepared.summary.fileSizeBytes,
+                        backupCreatedAt = prepared.summary.backupCreatedAt,
+                        archiveVersion = prepared.summary.archiveVersion,
+                        dbSchemaVersion = prepared.summary.dbSchemaVersion,
+                        events = events,
+                        categories = categories
+                    )
+                )
+            } catch (e: Exception) {
+                prepared.stagingDir.deleteRecursively()
+                Result.failure(e)
+            }
+        }
+
+    fun discardReadOnlyArchive(archive: ReadOnlyBackupArchive?) {
+        archive?.stagingDir?.deleteRecursively()
+    }
+
+    private fun readArchiveEventsFromSqlite(
+        dbFile: File,
+        photosDir: File
+    ): Pair<List<EventWithCategory>, List<CategoryEntity>> {
+        val converters = MementoConverters()
+        val sqlite = SQLiteDatabase.openDatabase(
+            dbFile.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READONLY
+        )
+        return sqlite.use { db ->
+            val categories = mutableListOf<CategoryEntity>()
+            db.rawQuery(
+                "SELECT id, name, icon, color, isDefault, createdAt FROM categories ORDER BY isDefault DESC, name ASC",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    categories.add(
+                        CategoryEntity(
+                            id = c.getLong(0),
+                            name = c.getString(1).orEmpty(),
+                            icon = c.getString(2).orEmpty(),
+                            color = c.getLong(3),
+                            isDefault = c.getInt(4) != 0,
+                            createdAt = c.getLong(5)
+                        )
+                    )
+                }
+            }
+            val categoryById = categories.associateBy { it.id }
+
+            val eventColumns = mutableSetOf<String>()
+            db.rawQuery("PRAGMA table_info(events)", null).use { c ->
+                while (c.moveToNext()) {
+                    val nameIdx = c.getColumnIndex("name")
+                    if (nameIdx >= 0) {
+                        eventColumns.add(c.getString(nameIdx))
+                    }
+                }
+            }
+            val hasCompletedAt = "completedAt" in eventColumns
+            val hasSearchableDate = "searchableDate" in eventColumns
+
+            val selectCols = buildString {
+                append("id, title, description, eventDate, eventTime, createdAt, updatedAt, categoryId, importance, attachments")
+                if (hasSearchableDate) append(", searchableDate")
+                if (hasCompletedAt) append(", completedAt")
+            }
+
+            val events = mutableListOf<EventWithCategory>()
+            db.rawQuery(
+                """
+                SELECT $selectCols FROM events
+                ORDER BY eventDate DESC,
+                         CASE WHEN eventTime IS NULL THEN 1 ELSE 0 END ASC,
+                         eventTime DESC,
+                         createdAt DESC
+                """.trimIndent(),
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    var col = 0
+                    val id = c.getLong(col++)
+                    val title = c.getString(col++).orEmpty()
+                    val description = c.getString(col++).orEmpty()
+                    val eventDate = c.getLong(col++)
+                    val eventTime = if (c.isNull(col)) {
+                        col++
+                        null
+                    } else {
+                        c.getString(col++)
+                    }
+                    val createdAt = c.getLong(col++)
+                    val updatedAt = c.getLong(col++)
+                    val categoryId = if (c.isNull(col)) {
+                        col++
+                        null
+                    } else {
+                        c.getLong(col++)
+                    }
+                    val importanceKey = c.getString(col++)
+                    val attachmentsRaw = c.getString(col++)
+                    val searchableDate = if (hasSearchableDate) {
+                        c.getString(col++).orEmpty()
+                    } else {
+                        ""
+                    }
+                    val completedAt = if (hasCompletedAt) {
+                        if (c.isNull(col)) null else c.getLong(col)
+                    } else {
+                        null
+                    }
+
+                    val remappedAttachments = converters.toAttachments(attachmentsRaw)
+                        .mapNotNull { rawPath ->
+                            val fileName = File(rawPath).name
+                            if (fileName.isBlank() || fileName == "." || fileName == "..") {
+                                null
+                            } else {
+                                BackupArchiveNaming.resolveSafeZipEntryFile(photosDir, fileName).absolutePath
+                            }
+                        }
+
+                    val entity = EventEntity(
+                        id = id,
+                        title = title,
+                        description = description,
+                        eventDate = eventDate,
+                        eventTime = eventTime,
+                        createdAt = createdAt,
+                        updatedAt = updatedAt,
+                        categoryId = categoryId,
+                        importance = ImportanceLevel.fromKey(importanceKey),
+                        attachments = remappedAttachments,
+                        searchableDate = searchableDate,
+                        completedAt = completedAt
+                    )
+                    events.add(
+                        EventWithCategory(
+                            event = entity,
+                            category = categoryId?.let { categoryById[it] }
+                        )
+                    )
+                }
+            }
+            events to categories
+        }
     }
 
     private fun buildCategoriesJson(categories: List<com.example.data.local.CategoryEntity>): String {

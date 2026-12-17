@@ -2,6 +2,9 @@ package com.example.ui.screens.detail
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Schedule
@@ -47,6 +51,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +65,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,10 +82,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.local.EventWithCategory
+import com.example.data.storage.PhotoExportHelper
 import com.example.ui.components.CategoryBadge
+import com.example.ui.components.DeleteEventConfirmDialog
 import com.example.ui.components.FullScreenPhotoViewerDialog
 import com.example.ui.components.ImportanceBadge
 import com.example.util.VietnameseDateTimeUtils
@@ -94,8 +104,72 @@ fun EventDetailScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var previewPhotoIndex by remember { mutableIntStateOf(-1) }
+    var isSavingPhotos by remember { mutableStateOf(false) }
+    var pendingSinglePhoto by remember { mutableStateOf<File?>(null) }
+    var pendingMultiPhotos by remember { mutableStateOf<List<File>>(emptyList()) }
+
+    val singlePhotoSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/*")
+    ) { destUri ->
+        val source = pendingSinglePhoto
+        pendingSinglePhoto = null
+        if (destUri != null && source != null) {
+            isSavingPhotos = true
+            coroutineScope.launch {
+                val ok = PhotoExportHelper.copyPhotoToUri(context, source, destUri)
+                isSavingPhotos = false
+                snackbarHostState.showSnackbar(
+                    if (ok) "Đã lưu ảnh về thiết bị." else "Không thể lưu ảnh vào vị trí đã chọn."
+                )
+            }
+        }
+    }
+
+    val multiPhotoTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        val files = pendingMultiPhotos
+        pendingMultiPhotos = emptyList()
+        if (treeUri != null && files.isNotEmpty()) {
+            isSavingPhotos = true
+            coroutineScope.launch {
+                val res = PhotoExportHelper.copyPhotosToTreeUri(context, files, treeUri)
+                isSavingPhotos = false
+                snackbarHostState.showSnackbar(res.messageVi)
+            }
+        }
+    }
+
+    fun exportAttachedPhotos(paths: List<String>) {
+        if (isSavingPhotos || paths.isEmpty()) return
+        coroutineScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                paths.map { File(it) }.filter { it.exists() && it.isFile }
+            }
+            if (files.isEmpty()) {
+                snackbarHostState.showSnackbar("Không tìm thấy tệp ảnh trên thiết bị.")
+                return@launch
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                isSavingPhotos = true
+                val res = PhotoExportHelper.savePhotosToDeviceGallery(context, files)
+                isSavingPhotos = false
+                snackbarHostState.showSnackbar(res.messageVi)
+            } else if (files.size == 1) {
+                pendingSinglePhoto = files.first()
+                onSuppressNextAutoLock()
+                singlePhotoSaveLauncher.launch(PhotoExportHelper.buildExportFileName(files.first()))
+            } else {
+                pendingMultiPhotos = files
+                onSuppressNextAutoLock()
+                multiPhotoTreeLauncher.launch(null)
+            }
+        }
+    }
 
     fun shareEventAsText(item: EventWithCategory) {
         val ev = item.event
@@ -128,6 +202,7 @@ fun EventDetailScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -341,13 +416,47 @@ fun EventDetailScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Text(
-                                        text = "Hình ảnh đính kèm (${event.attachments.size})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Hình ảnh đính kèm (${event.attachments.size})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "Chạm vào ảnh để phóng to hoặc lưu từng ảnh",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = { exportAttachedPhotos(event.attachments) },
+                                            enabled = !isSavingPhotos,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("detail_save_photos_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text(
+                                                text = when {
+                                                    isSavingPhotos -> "Đang lưu..."
+                                                    event.attachments.size > 1 -> "Lưu tất cả"
+                                                    else -> "Lưu ảnh"
+                                                }
+                                            )
+                                        }
+                                    }
                                     LazyRow(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
@@ -562,28 +671,16 @@ fun EventDetailScreen(
     }
 
     if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text(stringResource(R.string.detail_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.detail_delete_confirm_msg)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        viewModel.deleteEvent(onNavigateBack)
-                    }
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_delete),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+        val targetEvent = uiState.eventWithCategory?.event
+        DeleteEventConfirmDialog(
+            eventTitle = targetEvent?.title.orEmpty(),
+            eventDateLabel = targetEvent?.let { VietnameseDateTimeUtils.formatDateDdMmYyyy(it.eventDate) },
+            photoCount = targetEvent?.attachments?.size ?: 0,
+            onConfirmDelete = {
+                showDeleteConfirm = false
+                viewModel.deleteEvent(onNavigateBack)
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+            onDismiss = { showDeleteConfirm = false }
         )
     }
 
@@ -592,6 +689,7 @@ fun EventDetailScreen(
         FullScreenPhotoViewerDialog(
             photoPaths = currentAttachments,
             initialIndex = previewPhotoIndex,
+            onSuppressNextAutoLock = onSuppressNextAutoLock,
             onDismiss = { previewPhotoIndex = -1 }
         )
     }

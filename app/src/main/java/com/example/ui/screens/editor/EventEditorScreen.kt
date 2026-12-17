@@ -109,6 +109,7 @@ import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.local.CategoryEntity
 import com.example.data.local.ImportanceLevel
+import com.example.ui.components.DeleteEventConfirmDialog
 import com.example.ui.components.FullScreenPhotoViewerDialog
 import com.example.util.CategoryIconMapper
 import com.example.util.VietnameseDateTimeUtils
@@ -889,28 +890,15 @@ fun EventEditorScreen(
     }
 
     if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text(stringResource(R.string.detail_delete_confirm_title)) },
-            text = { Text(stringResource(R.string.detail_delete_confirm_msg)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirm = false
-                        viewModel.deleteEvent(onDeleted)
-                    }
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_delete),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+        DeleteEventConfirmDialog(
+            eventTitle = uiState.existingEvent?.title ?: uiState.title,
+            eventDateLabel = VietnameseDateTimeUtils.formatDateDdMmYyyy(uiState.eventDate),
+            photoCount = uiState.existingEvent?.attachments?.size ?: uiState.attachments.size,
+            onConfirmDelete = {
+                showDeleteConfirm = false
+                viewModel.deleteEvent(onDeleted)
             },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
+            onDismiss = { showDeleteConfirm = false }
         )
     }
 

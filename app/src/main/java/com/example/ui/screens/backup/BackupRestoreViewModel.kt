@@ -18,6 +18,7 @@ import com.example.data.storage.BackupFolderPathFormatter
 import com.example.data.storage.BackupProgressStep
 import com.example.data.storage.BackupRestoreManager
 import com.example.data.storage.PreparedRestore
+import com.example.data.storage.ReadOnlyBackupArchive
 import com.example.data.storage.RestoreProgressStep
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,6 +36,11 @@ data class BackupResultBanner(
     val isError: Boolean
 )
 
+enum class BackupOpenPurpose {
+    RESTORE_REPLACE,
+    READ_ONLY_ARCHIVE
+}
+
 data class BackupRestoreUiState(
     val history: BackupHistoryState = BackupHistoryState(),
     val autoBackup: AutoBackupSettingsState = AutoBackupSettingsState(),
@@ -48,9 +54,11 @@ data class BackupRestoreUiState(
     val progressMessage: String? = null,
     val progressFraction: Float? = null,
     val resultBanner: BackupResultBanner? = null,
+    val openPurpose: BackupOpenPurpose = BackupOpenPurpose.RESTORE_REPLACE,
     val pendingRestoreInspection: BackupFileInspection? = null,
     val restorePasswordError: String? = null,
-    val preparedRestore: PreparedRestore? = null
+    val preparedRestore: PreparedRestore? = null,
+    val readOnlyArchive: ReadOnlyBackupArchive? = null
 )
 
 class BackupRestoreViewModel(
@@ -509,6 +517,14 @@ class BackupRestoreViewModel(
     // --- Restore Actions ---
 
     fun onBackupFileSelectedForRestore(sourceUri: Uri) {
+        inspectBackupFileInternal(sourceUri, BackupOpenPurpose.RESTORE_REPLACE)
+    }
+
+    fun onBackupFileSelectedForReadOnly(sourceUri: Uri) {
+        inspectBackupFileInternal(sourceUri, BackupOpenPurpose.READ_ONLY_ARCHIVE)
+    }
+
+    private fun inspectBackupFileInternal(sourceUri: Uri, purpose: BackupOpenPurpose) {
         if (internalState.value.isBusy) return
         internalState.update {
             it.copy(
@@ -516,6 +532,7 @@ class BackupRestoreViewModel(
                 progressMessage = "Đang kiểm tra định dạng tệp sao lưu...",
                 progressFraction = 0.2f,
                 resultBanner = null,
+                openPurpose = purpose,
                 restorePasswordError = null
             )
         }
@@ -550,6 +567,7 @@ class BackupRestoreViewModel(
 
     fun onDecryptWithPassword(password: String) {
         val inspection = internalState.value.pendingRestoreInspection ?: return
+        val purpose = internalState.value.openPurpose
         if (internalState.value.isBusy) return
         if (password.isEmpty()) {
             internalState.update {
@@ -589,15 +607,45 @@ class BackupRestoreViewModel(
                 }
             )
             result.onSuccess { prepared ->
-                internalState.update {
-                    it.copy(
-                        isBusy = false,
-                        progressMessage = null,
-                        progressFraction = null,
-                        pendingRestoreInspection = null,
-                        restorePasswordError = null,
-                        preparedRestore = prepared
-                    )
+                if (purpose == BackupOpenPurpose.READ_ONLY_ARCHIVE) {
+                    val archiveResult = backupRestoreManager.openReadOnlyArchive(prepared)
+                    archiveResult.onSuccess { archive ->
+                        val previousArchive = internalState.value.readOnlyArchive
+                        if (previousArchive != null) {
+                            backupRestoreManager.discardReadOnlyArchive(previousArchive)
+                        }
+                        internalState.update {
+                            it.copy(
+                                isBusy = false,
+                                progressMessage = null,
+                                progressFraction = null,
+                                pendingRestoreInspection = null,
+                                restorePasswordError = null,
+                                readOnlyArchive = archive
+                            )
+                        }
+                    }.onFailure { err ->
+                        internalState.update {
+                            it.copy(
+                                isBusy = false,
+                                progressMessage = null,
+                                progressFraction = null,
+                                restorePasswordError = err.localizedMessage
+                                    ?: "Không thể đọc nội dung nhật ký từ bản sao lưu."
+                            )
+                        }
+                    }
+                } else {
+                    internalState.update {
+                        it.copy(
+                            isBusy = false,
+                            progressMessage = null,
+                            progressFraction = null,
+                            pendingRestoreInspection = null,
+                            restorePasswordError = null,
+                            preparedRestore = prepared
+                        )
+                    }
                 }
             }.onFailure { err ->
                 internalState.update {
@@ -611,6 +659,56 @@ class BackupRestoreViewModel(
                 }
             }
         }
+    }
+
+    fun onSwitchPreparedToReadOnly() {
+        val prepared = internalState.value.preparedRestore ?: return
+        if (internalState.value.isBusy) return
+        internalState.update {
+            it.copy(
+                isBusy = true,
+                preparedRestore = null,
+                progressMessage = "Đang mở bản sao lưu ở chế độ chỉ đọc...",
+                progressFraction = 0.85f,
+                resultBanner = null
+            )
+        }
+        viewModelScope.launch {
+            val result = backupRestoreManager.openReadOnlyArchive(prepared)
+            result.onSuccess { archive ->
+                val previousArchive = internalState.value.readOnlyArchive
+                if (previousArchive != null) {
+                    backupRestoreManager.discardReadOnlyArchive(previousArchive)
+                }
+                internalState.update {
+                    it.copy(
+                        isBusy = false,
+                        progressMessage = null,
+                        progressFraction = null,
+                        readOnlyArchive = archive
+                    )
+                }
+            }.onFailure { err ->
+                internalState.update {
+                    it.copy(
+                        isBusy = false,
+                        progressMessage = null,
+                        progressFraction = null,
+                        resultBanner = BackupResultBanner(
+                            title = "Không thể mở đọc bản sao lưu",
+                            message = err.localizedMessage ?: "Lỗi đọc cơ sở dữ liệu trong bản sao lưu.",
+                            isError = true
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun onCloseReadOnlyArchive() {
+        val current = internalState.value.readOnlyArchive
+        backupRestoreManager.discardReadOnlyArchive(current)
+        internalState.update { it.copy(readOnlyArchive = null) }
     }
 
     fun onConfirmReplaceData() {
@@ -696,6 +794,7 @@ class BackupRestoreViewModel(
         super.onCleared()
         clearPendingBackupPassword()
         backupRestoreManager.discardPreparedRestore(internalState.value.preparedRestore)
+        backupRestoreManager.discardReadOnlyArchive(internalState.value.readOnlyArchive)
     }
 
     class Factory(

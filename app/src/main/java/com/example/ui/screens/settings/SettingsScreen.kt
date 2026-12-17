@@ -159,7 +159,7 @@ fun SettingsScreen(
                             auto.isEnabled && auto.isReadyToRun ->
                                 "Tự động sao lưu cuối tháng đang bật (${auto.folderDisplayPath ?: "đã chọn thư mục"})"
                             else ->
-                                "Sao lưu mã hóa AES-256 & tự động cuối tháng lên Drive / MEGA"
+                                "Sao lưu mã hóa AES-256, mở đọc không ghi đè & phục hồi"
                         }
 
                         SettingsActionRow(

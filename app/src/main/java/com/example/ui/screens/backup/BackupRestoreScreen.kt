@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoMode
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -51,6 +52,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -134,12 +136,30 @@ fun BackupRestoreScreen(
         }
     }
 
+    val openReadOnlyArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { sourceUri ->
+        if (sourceUri != null) {
+            viewModel.onBackupFileSelectedForReadOnly(sourceUri)
+        }
+    }
+
     val openAutoBackupFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
         if (treeUri != null) {
             viewModel.onAutoBackupFolderSelected(treeUri)
         }
+    }
+
+    uiState.readOnlyArchive?.let { activeArchive ->
+        BackupArchiveReaderScreen(
+            archive = activeArchive,
+            onSuppressNextAutoLock = onSuppressNextAutoLock,
+            onCloseArchive = viewModel::onCloseReadOnlyArchive,
+            modifier = modifier
+        )
+        return
     }
 
     Scaffold(
@@ -570,6 +590,93 @@ fun BackupRestoreScreen(
                     }
                 }
 
+                // 2b. Mở đọc bản sao lưu (Chế độ chỉ đọc - Không ghi đè)
+                item(key = "readonly_archive_card") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoStories,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "Mở đọc bản sao lưu (Không ghi đè)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Xem nhật ký cũ và lưu ảnh mà không mất dữ liệu hiện tại",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "Chọn bất kỳ tệp .memento nào (ví dụ bản lưu của các năm trước) để đọc lại bài viết, tìm kiếm từ khóa và tải ảnh về máy ở chế độ chỉ đọc an toàn. Nhật ký hiện tại trên máy vẫn giữ nguyên vẹn.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            FilledTonalButton(
+                                onClick = {
+                                    onSuppressNextAutoLock()
+                                    try {
+                                        openReadOnlyArchiveLauncher.launch(BackupArchiveNaming.RESTORE_MIME_TYPES)
+                                    } catch (_: ActivityNotFoundException) {
+                                        viewModel.showErrorBanner(
+                                            title = "Không mở được trình chọn tệp",
+                                            message = "Thiết bị không có trình quản lý tệp SAF khả dụng để mở bản sao lưu."
+                                        )
+                                    }
+                                },
+                                enabled = !uiState.isBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("open_readonly_archive_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoStories,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    text = "Mở đọc tệp .memento (Chỉ đọc)",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 3. Phục hồi từ Google Drive
                 item(key = "restore_action_card") {
                     Surface(
@@ -729,6 +836,7 @@ fun BackupRestoreScreen(
     uiState.pendingRestoreInspection?.let { inspection ->
         RestorePasswordDialog(
             inspection = inspection,
+            openPurpose = uiState.openPurpose,
             isBusy = uiState.isBusy,
             errorText = uiState.restorePasswordError,
             onDismiss = { if (!uiState.isBusy) viewModel.onCancelPasswordPrompt() },
@@ -741,6 +849,7 @@ fun BackupRestoreScreen(
         RestoreSummaryConfirmDialog(
             summary = prepared.summary,
             onDismiss = { viewModel.onCancelPreparedRestore() },
+            onOpenReadOnly = { viewModel.onSwitchPreparedToReadOnly() },
             onConfirmReplace = { viewModel.onConfirmReplaceData() }
         )
     }
@@ -877,6 +986,7 @@ private fun HistoryInfoRow(label: String, value: String) {
 @Composable
 private fun RestorePasswordDialog(
     inspection: BackupFileInspection,
+    openPurpose: BackupOpenPurpose,
     isBusy: Boolean,
     errorText: String?,
     onDismiss: () -> Unit,
@@ -889,7 +999,11 @@ private fun RestorePasswordDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Nhập mật khẩu sao lưu",
+                text = if (openPurpose == BackupOpenPurpose.READ_ONLY_ARCHIVE) {
+                    "Mở đọc bản sao lưu"
+                } else {
+                    "Nhập mật khẩu sao lưu"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -901,6 +1015,14 @@ private fun RestorePasswordDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (openPurpose == BackupOpenPurpose.READ_ONLY_ARCHIVE) {
+                    Text(
+                        text = "Chế độ chỉ đọc: dữ liệu nhật ký hiện tại trên máy sẽ KHÔNG bị thay đổi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
@@ -947,7 +1069,13 @@ private fun RestorePasswordDialog(
                 enabled = !isBusy && password.isNotEmpty(),
                 modifier = Modifier.testTag("restore_password_confirm_button")
             ) {
-                Text("Giải mã & Kiểm tra")
+                Text(
+                    if (openPurpose == BackupOpenPurpose.READ_ONLY_ARCHIVE) {
+                        "Giải mã & Mở đọc"
+                    } else {
+                        "Giải mã & Kiểm tra"
+                    }
+                )
             }
         },
         dismissButton = {
@@ -962,6 +1090,7 @@ private fun RestorePasswordDialog(
 private fun RestoreSummaryConfirmDialog(
     summary: RestorePreviewSummary,
     onDismiss: () -> Unit,
+    onOpenReadOnly: () -> Unit,
     onConfirmReplace: () -> Unit
 ) {
     AlertDialog(
@@ -1016,6 +1145,21 @@ private fun RestoreSummaryConfirmDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
+                OutlinedButton(
+                    onClick = onOpenReadOnly,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("switch_to_readonly_archive_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoStories,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Chỉ mở đọc (Không ghi đè)")
+                }
             }
         },
         confirmButton = {
