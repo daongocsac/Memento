@@ -56,8 +56,8 @@ data class JournalUiState(
     val availableMonths: List<JournalMonthOption> = emptyList(),
     val availableYears: List<JournalYearOption> = emptyList(),
     val selectedCategoryId: Long? = null,
-    val selectedMonth: Pair<Int, Int>? = null,
     val selectedYear: Int? = null,
+    val selectedMonth: Int? = null,
     val isFiltered: Boolean = false,
     val isDefaultHomeCapped: Boolean = false,
     val hasMoreGroups: Boolean = false,
@@ -66,8 +66,8 @@ data class JournalUiState(
 
 private data class JournalTimelineFilter(
     val selectedCategoryId: Long? = null,
-    val selectedMonth: Pair<Int, Int>? = null,
     val selectedYear: Int? = null,
+    val selectedMonth: Int? = null,
     val visibleGroupLimit: Int = JournalViewModel.INITIAL_FILTERED_GROUP_LIMIT
 )
 
@@ -143,20 +143,6 @@ class JournalViewModel(
             }
         }
 
-        val availableMonths = monthCounts.entries
-            .sortedWith(
-                compareByDescending<Map.Entry<Pair<Int, Int>, Int>> { it.key.first }
-                    .thenByDescending { it.key.second }
-            )
-            .map { (ym, count) ->
-                JournalMonthOption(
-                    year = ym.first,
-                    month = ym.second,
-                    labelVi = "Tháng ${ym.second}/${ym.first}",
-                    eventCount = count
-                )
-            }
-
         val availableYears = yearCounts.entries
             .sortedByDescending { it.key }
             .map { (year, count) ->
@@ -169,13 +155,28 @@ class JournalViewModel(
 
         val validCategoryIds = availableCategories.map { it.categoryId }.toSet()
         val effectiveCategoryId = timelineFilter.selectedCategoryId?.takeIf { it in validCategoryIds }
-        val effectiveMonth = timelineFilter.selectedMonth?.takeIf { it in monthCounts }
-        val effectiveYear = if (effectiveMonth == null) {
-            timelineFilter.selectedYear?.takeIf { it in yearCounts }
+        val effectiveYear = timelineFilter.selectedYear?.takeIf { it in yearCounts }
+        val effectiveMonth = if (effectiveYear != null) {
+            timelineFilter.selectedMonth?.takeIf { it in 1..12 }
         } else {
             null
         }
-        val isFiltered = effectiveCategoryId != null || effectiveMonth != null || effectiveYear != null
+
+        // Only populate the 12-month list once a year has been chosen
+        val availableMonths = if (effectiveYear == null) {
+            emptyList()
+        } else {
+            (1..12).map { month ->
+                JournalMonthOption(
+                    year = effectiveYear,
+                    month = month,
+                    labelVi = "Tháng $month",
+                    eventCount = monthCounts[effectiveYear to month] ?: 0
+                )
+            }
+        }
+
+        val isFiltered = effectiveCategoryId != null || effectiveYear != null || effectiveMonth != null
 
         val eventsToGroup = if (!isFiltered) {
             events.take(DEFAULT_HOME_MAX_EVENTS)
@@ -187,9 +188,9 @@ class JournalViewModel(
                     else -> item.event.categoryId == effectiveCategoryId
                 }
                 val (year, month, _) = VietnameseDateTimeUtils.getYearMonthDayUtc(item.event.eventDate)
-                val matchesMonth = effectiveMonth == null || effectiveMonth == (year to month)
                 val matchesYear = effectiveYear == null || effectiveYear == year
-                matchesCategory && matchesMonth && matchesYear
+                val matchesMonth = effectiveMonth == null || effectiveMonth == month
+                matchesCategory && matchesYear && matchesMonth
             }
         }
 
@@ -255,20 +256,6 @@ class JournalViewModel(
         )
     }
 
-    fun selectMonth(yearMonth: Pair<Int, Int>?) {
-        val current = _timelineFilter.value
-        val nextMonth = if (yearMonth == null || current.selectedMonth == yearMonth) {
-            null
-        } else {
-            yearMonth
-        }
-        _timelineFilter.value = current.copy(
-            selectedMonth = nextMonth,
-            selectedYear = if (nextMonth != null) null else current.selectedYear,
-            visibleGroupLimit = INITIAL_FILTERED_GROUP_LIMIT
-        )
-    }
-
     fun selectYear(year: Int?) {
         val current = _timelineFilter.value
         val nextYear = if (year == null || current.selectedYear == year) {
@@ -277,8 +264,28 @@ class JournalViewModel(
             year
         }
         _timelineFilter.value = current.copy(
-            selectedMonth = if (nextYear != null) null else current.selectedMonth,
             selectedYear = nextYear,
+            selectedMonth = null,
+            visibleGroupLimit = INITIAL_FILTERED_GROUP_LIMIT
+        )
+    }
+
+    fun selectMonth(month: Int?) {
+        val current = _timelineFilter.value
+        if (current.selectedYear == null) {
+            if (current.selectedMonth != null) {
+                _timelineFilter.value = current.copy(selectedMonth = null)
+            }
+            return
+        }
+        val normalizedMonth = month?.takeIf { it in 1..12 }
+        val nextMonth = if (normalizedMonth == null || current.selectedMonth == normalizedMonth) {
+            null
+        } else {
+            normalizedMonth
+        }
+        _timelineFilter.value = current.copy(
+            selectedMonth = nextMonth,
             visibleGroupLimit = INITIAL_FILTERED_GROUP_LIMIT
         )
     }

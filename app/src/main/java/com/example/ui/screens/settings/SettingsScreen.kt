@@ -353,7 +353,7 @@ fun SettingsScreen(
                         SettingsActionRow(
                             icon = Icons.Rounded.Info,
                             title = "MEMENTO — Every moment has a story",
-                            subtitle = "Phiên bản 1.0 • Hoạt động 100% ngoại tuyến",
+                            subtitle = "Phiên bản 1.0.1 • Hoạt động 100% ngoại tuyến",
                             onClick = { showAboutDialog = true },
                             testTag = "settings_about_row"
                         )

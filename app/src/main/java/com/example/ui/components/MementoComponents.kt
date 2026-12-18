@@ -68,7 +68,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +84,7 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.example.R
 import com.example.data.local.CategoryEntity
 import com.example.data.local.EventWithCategory
 import com.example.data.local.ImportanceLevel
@@ -112,27 +116,23 @@ import java.io.File
 fun MementoBrandMark(
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                brush = Brush.linearGradient(
-                    colors = listOf(SkySecondary, NavyPrimary, NavyDeep)
-                )
-            )
+            .size(46.dp)
+            .clip(shape)
             .border(
-                width = 1.dp,
-                color = Color.White.copy(alpha = 0.18f),
-                shape = RoundedCornerShape(14.dp)
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = shape
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Rounded.AutoStories,
+        androidx.compose.foundation.Image(
+            painter = painterResource(id = R.drawable.ic_memento_logo),
             contentDescription = "Biểu tượng MEMENTO",
-            tint = Color.White,
-            modifier = Modifier.size(23.dp)
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
         )
     }
 }
@@ -410,21 +410,59 @@ fun EventCard(
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else if (plainPreview.isNotBlank()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (isExpanded) {
+                    val actionNavyColor = if (isDark) MaterialTheme.colorScheme.primary else NavyPrimary
+                    if (isExpanded) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             EditorialRichArticleBody(
                                 rawText = event.description,
                                 fontStyle = ReaderFontStyle.MODERN,
                                 textSize = ReaderTextSize.COMPACT,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { isExpanded = false }
+                                        .padding(top = 2.dp, end = 10.dp)
+                                        .testTag("event_card_expand_${event.id}"),
+                                    contentAlignment = Alignment.TopStart
+                                ) {
+                                    Text(
+                                        text = "Thu gọn",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                        ),
+                                        color = actionNavyColor,
+                                        fontStyle = FontStyle.Italic,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = "Mở trang đọc →",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = plainPreview,
-                                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    lineHeight = 21.sp,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Justify,
                                 maxLines = 4,
@@ -434,34 +472,30 @@ fun EventCard(
                                         hasOverflowingText = true
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = if (hasOverflowingText) 21.dp else 0.dp)
                             )
-                        }
-
-                        if (hasOverflowingText || isExpanded) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (isExpanded) "Thu gọn" else "Xem thêm",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold,
+                            if (hasOverflowingText) {
+                                Box(
                                     modifier = Modifier
+                                        .align(Alignment.BottomStart)
                                         .minimumInteractiveComponentSize()
+                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { isExpanded = !isExpanded }
-                                        .padding(vertical = 2.dp, horizontal = 2.dp)
-                                        .testTag("event_card_expand_${event.id}")
-                                )
-                                if (isExpanded) {
+                                        .clickable { isExpanded = true }
+                                        .padding(end = 12.dp, bottom = 1.dp)
+                                        .testTag("event_card_expand_${event.id}"),
+                                    contentAlignment = Alignment.BottomStart
+                                ) {
                                     Text(
-                                        text = "Mở trang đọc →",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.Medium
+                                        text = "Xem thêm",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                        ),
+                                        color = actionNavyColor,
+                                        fontStyle = FontStyle.Italic,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }

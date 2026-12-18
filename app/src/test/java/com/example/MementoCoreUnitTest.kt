@@ -398,22 +398,37 @@ class MementoCoreUnitTest {
         assertFalse(initial.isFiltered)
         assertEquals(25, initial.groups.sumOf { it.events.size })
         assertFalse(initial.hasMoreGroups)
-        assertEquals(2, initial.availableMonths.size)
+        assertTrue(initial.availableMonths.isEmpty()) // Year must be selected first
         assertEquals(2, initial.availableYears.size)
         assertEquals(3, initial.availableCategories.size) // Công việc, Gia đình, Không phân loại
 
-        // Filter by Month (Nov 2025 -> 30 events, uncapped)
-        vm.selectMonth(2025 to 11)
-        val novOnly = vm.uiState.first { it.selectedMonth == (2025 to 11) }
+        // Attempting to select month before selecting year is ignored
+        vm.selectMonth(11)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.selectedMonth)
+
+        // Select Year 2025 -> unlocks all 12 months for 2025, displays all 30 events of 2025
+        vm.selectYear(2025)
+        val year2025 = vm.uiState.first { it.selectedYear == 2025 }
+        assertEquals(12, year2025.availableMonths.size)
+        assertEquals(30, year2025.availableMonths.first { it.month == 11 }.eventCount)
+        assertEquals(0, year2025.availableMonths.first { it.month == 1 }.eventCount)
+        assertEquals(30, year2025.displayedCount)
+
+        // Select Month 11 while Year 2025 remains selected -> 30 events uncapped
+        vm.selectMonth(11)
+        val novOnly = vm.uiState.first { it.selectedYear == 2025 && it.selectedMonth == 11 }
         assertTrue(novOnly.isFiltered)
         assertFalse(novOnly.isDefaultHomeCapped)
         assertEquals(30, novOnly.displayedCount)
         assertEquals(30, novOnly.groups.size)
 
-        // Filter by Year (2026 -> clears month, shows 25 events from 2026)
+        // Switch Year to 2026 -> clears month, unlocks 12 months for 2026, shows 25 events from 2026
         vm.selectYear(2026)
         val year2026 = vm.uiState.first { it.selectedYear == 2026 }
         assertNull(year2026.selectedMonth)
+        assertEquals(12, year2026.availableMonths.size)
+        assertEquals(25, year2026.availableMonths.first { it.month == 12 }.eventCount)
         assertEquals(25, year2026.displayedCount)
 
         // Combine Year 2026 + Category "Không phân loại" -> 5 events
@@ -423,12 +438,13 @@ class MementoCoreUnitTest {
         }
         assertEquals(5, yearUncat.displayedCount)
 
-        // Reset via selectAll() restores 25-event smooth home cap
+        // Reset via selectAll() restores 25-event smooth home cap & clears month list
         vm.selectAll()
         val allAgain = vm.uiState.first { !it.isFiltered }
         assertEquals(55, allAgain.totalCount)
         assertEquals(JournalViewModel.DEFAULT_HOME_MAX_EVENTS, allAgain.displayedCount)
         assertTrue(allAgain.isDefaultHomeCapped)
+        assertTrue(allAgain.availableMonths.isEmpty())
     }
 
     @Test

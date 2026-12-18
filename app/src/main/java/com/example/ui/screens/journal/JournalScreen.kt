@@ -15,11 +15,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -90,15 +88,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.local.EventWithCategory
-import com.example.data.local.ImportanceLevel
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.EventCard
 import com.example.ui.components.MementoBrandMark
-import com.example.ui.theme.ImportanceImportantDark
-import com.example.ui.theme.ImportanceImportantLight
-import com.example.ui.theme.ImportanceVeryImportantDark
-import com.example.ui.theme.ImportanceVeryImportantLight
 import com.example.util.CategoryIconMapper
 import com.example.util.TearOffDateParts
 import com.example.util.VietnameseDateTimeUtils
@@ -145,10 +137,10 @@ fun JournalScreen(
                     .fillMaxSize()
                     .widthIn(max = 680.dp),
                 contentPadding = PaddingValues(
-                    top = 12.dp,
+                    top = 8.dp,
                     bottom = 28.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "journal_header", contentType = "journal_header") {
                     JournalHeaderSection(
@@ -205,13 +197,13 @@ fun JournalScreen(
                                         months = uiState.availableMonths,
                                         years = uiState.availableYears,
                                         selectedCategoryId = uiState.selectedCategoryId,
-                                        selectedMonth = uiState.selectedMonth,
                                         selectedYear = uiState.selectedYear,
+                                        selectedMonth = uiState.selectedMonth,
                                         isFiltered = uiState.isFiltered,
                                         onSelectAll = viewModel::selectAll,
                                         onSelectCategory = viewModel::selectCategory,
-                                        onSelectMonth = viewModel::selectMonth,
                                         onSelectYear = viewModel::selectYear,
+                                        onSelectMonth = viewModel::selectMonth,
                                         modifier = Modifier.padding(
                                             start = 16.dp,
                                             end = 16.dp,
@@ -244,24 +236,32 @@ fun JournalScreen(
                                 )
                                 val isToday = group.eventDate == todayMillis
 
+                                item(
+                                    key = "group_header_${group.eventDate}",
+                                    contentType = "timeline_date_header"
+                                ) {
+                                    TimelineDateGroupHeader(
+                                        dateParts = dateParts,
+                                        fullDateLabel = group.headerLabel,
+                                        isToday = isToday,
+                                        eventCount = group.events.size,
+                                        modifier = Modifier.padding(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            top = if (groupIndex > 0) 6.dp else 2.dp
+                                        )
+                                    )
+                                }
+
                                 itemsIndexed(
                                     items = group.events,
                                     key = { _, item -> "event_${item.event.id}" },
                                     contentType = { _, _ -> "timeline_event" }
-                                ) { index, item ->
-                                    TimelineEventRow(
+                                ) { _, item ->
+                                    EventCard(
                                         item = item,
-                                        dateParts = dateParts,
-                                        fullDateLabel = group.headerLabel,
-                                        isToday = isToday,
-                                        isFirstInGroup = index == 0,
-                                        isLastInGroup = index == group.events.lastIndex,
                                         onClick = { onEventClick(item.event.id) },
-                                        modifier = Modifier.padding(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            top = if (index == 0 && groupIndex > 0) 6.dp else 0.dp
-                                        )
+                                        modifier = Modifier.padding(horizontal = 16.dp)
                                     )
                                 }
                             }
@@ -366,22 +366,22 @@ private fun JournalTimelineFilterBar(
     months: List<JournalMonthOption>,
     years: List<JournalYearOption>,
     selectedCategoryId: Long?,
-    selectedMonth: Pair<Int, Int>?,
     selectedYear: Int?,
+    selectedMonth: Int?,
     isFiltered: Boolean,
     onSelectAll: () -> Unit,
     onSelectCategory: (Long?) -> Unit,
-    onSelectMonth: (Pair<Int, Int>?) -> Unit,
     onSelectYear: (Int?) -> Unit,
+    onSelectMonth: (Int?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var categoryExpanded by remember { mutableStateOf(false) }
-    var monthExpanded by remember { mutableStateOf(false) }
     var yearExpanded by remember { mutableStateOf(false) }
+    var monthExpanded by remember { mutableStateOf(false) }
 
     val selectedCategoryName = categories.firstOrNull { it.categoryId == selectedCategoryId }?.name
-    val monthLabel = selectedMonth?.let { (year, month) -> "Thg $month/$year" } ?: "Tháng"
     val yearLabel = selectedYear?.let { "Năm $it" } ?: "Năm"
+    val monthLabel = selectedMonth?.let { "Tháng $it" } ?: "Tháng"
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val chipColors = FilterChipDefaults.filterChipColors(
@@ -392,7 +392,7 @@ private fun JournalTimelineFilterBar(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -402,7 +402,7 @@ private fun JournalTimelineFilterBar(
                 imageVector = Icons.Rounded.CalendarMonth,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = "Dòng thời gian",
@@ -533,94 +533,7 @@ private fun JournalTimelineFilterBar(
                 }
             }
 
-            // 3. Tháng (Dropdown)
-            item(key = "filter_month") {
-                Box {
-                    FilterChip(
-                        selected = selectedMonth != null,
-                        onClick = { monthExpanded = true },
-                        colors = chipColors,
-                        label = {
-                            Text(
-                                text = monthLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        trailingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.ArrowDropDown,
-                                contentDescription = "Chọn tháng",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        },
-                        modifier = Modifier.testTag("journal_filter_month")
-                    )
-
-                    DropdownMenu(
-                        expanded = monthExpanded,
-                        onDismissRequest = { monthExpanded = false },
-                        modifier = Modifier.heightIn(max = 320.dp)
-                    ) {
-                        if (selectedMonth != null) {
-                            DropdownMenuItem(
-                                text = { Text("Tất cả các tháng") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FilterListOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    monthExpanded = false
-                                    onSelectMonth(null)
-                                }
-                            )
-                            HorizontalDivider(thickness = 0.5.dp)
-                        }
-
-                        if (months.isEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Chưa có dữ liệu tháng") },
-                                enabled = false,
-                                onClick = {}
-                            )
-                        } else {
-                            months.forEach { option ->
-                                val ym = option.year to option.month
-                                val isSelected = selectedMonth == ym
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "${option.labelVi} (${option.eventCount})",
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                        )
-                                    },
-                                    trailingIcon = if (isSelected) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Đang chọn",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        monthExpanded = false
-                                        onSelectMonth(ym)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Năm (Dropdown)
+            // 3. Năm (Bắt buộc chọn trước Tháng)
             item(key = "filter_year") {
                 Box {
                     FilterChip(
@@ -705,6 +618,130 @@ private fun JournalTimelineFilterBar(
                     }
                 }
             }
+
+            // 4. Tháng (12 tháng của năm đã chọn)
+            item(key = "filter_month") {
+                val monthChipColors = if (selectedYear == null) {
+                    FilterChipDefaults.filterChipColors(
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        iconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                } else {
+                    chipColors
+                }
+                Box {
+                    FilterChip(
+                        selected = selectedMonth != null,
+                        onClick = { monthExpanded = true },
+                        colors = monthChipColors,
+                        label = {
+                            Text(
+                                text = monthLabel,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDropDown,
+                                contentDescription = if (selectedYear == null) {
+                                    "Chọn năm trước khi chọn tháng"
+                                } else {
+                                    "Chọn tháng"
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier.testTag("journal_filter_month")
+                    )
+
+                    DropdownMenu(
+                        expanded = monthExpanded,
+                        onDismissRequest = { monthExpanded = false },
+                        modifier = Modifier.heightIn(max = 360.dp)
+                    ) {
+                        if (selectedYear == null) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Vui lòng chọn Năm trước khi chọn Tháng",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                enabled = false,
+                                onClick = {}
+                            )
+                            HorizontalDivider(thickness = 0.5.dp)
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Chọn Năm ngay →",
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                onClick = {
+                                    monthExpanded = false
+                                    yearExpanded = true
+                                }
+                            )
+                        } else {
+                            if (selectedMonth != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Tất cả 12 tháng ($selectedYear)") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FilterListOff,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        monthExpanded = false
+                                        onSelectMonth(null)
+                                    }
+                                )
+                                HorizontalDivider(thickness = 0.5.dp)
+                            }
+
+                            months.forEach { option ->
+                                val isSelected = selectedMonth == option.month
+                                val countSuffix = if (option.eventCount > 0) " (${option.eventCount})" else ""
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${option.labelVi}$countSuffix",
+                                            color = if (option.eventCount > 0 || isSelected) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Đang chọn",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        monthExpanded = false
+                                        onSelectMonth(option.month)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -720,10 +757,8 @@ private fun JournalHeaderSection(
     val glowSecondary = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.38f else 0.68f)
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Editorial Brand Bar
         Row(
@@ -735,7 +770,10 @@ private fun JournalHeaderSection(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.app_brand_title),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 22.sp,
+                        lineHeight = 26.sp
+                    ),
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
@@ -748,10 +786,10 @@ private fun JournalHeaderSection(
             }
         }
 
-        // Atmospheric Journal Hero Card with Today's Date, Slogan & Right-Aligned Add Button
+        // Compact Atmospheric Journal Hero Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             tonalElevation = if (isDark) 0.dp else 1.dp
@@ -777,15 +815,15 @@ private fun JournalHeaderSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 15.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -793,7 +831,7 @@ private fun JournalHeaderSection(
                                 imageVector = Icons.Rounded.CalendarToday,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(12.dp)
                             )
                             Text(
                                 text = "Hôm nay · $todayFormatted",
@@ -806,7 +844,10 @@ private fun JournalHeaderSection(
 
                     Text(
                         text = stringResource(R.string.journal_welcome_header),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 18.5.sp,
+                            lineHeight = 24.sp
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -815,36 +856,41 @@ private fun JournalHeaderSection(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
-                        Surface(
-                            onClick = onAddEventClick,
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-                            ),
-                            shadowElevation = 2.dp,
+                        Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .testTag("journal_add_fab")
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onAddEventClick)
+                                .testTag("journal_add_fab"),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+                                ),
+                                shadowElevation = 2.dp
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.tertiaryContainer,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.fab_add_event),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.tertiaryContainer,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.fab_add_event),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -855,158 +901,105 @@ private fun JournalHeaderSection(
 }
 
 @Composable
-private fun TearOffCalendarBadge(
-    parts: TearOffDateParts,
+private fun TimelineDateGroupHeader(
+    dateParts: TearOffDateParts,
     fullDateLabel: String,
-    isToday: Boolean
+    isToday: Boolean,
+    eventCount: Int,
+    modifier: Modifier = Modifier
 ) {
-    val accentTop = if (isToday) {
+    val accent = if (isToday) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.secondary
     }
-    val containerColor = if (isToday) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.68f)
+    val chipBg = if (isToday) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val borderColor = if (isToday) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    val chipBorder = if (isToday) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
     } else {
         MaterialTheme.colorScheme.outlineVariant
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier
-            .width(48.dp)
-            .semantics { contentDescription = fullDateLabel }
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .background(accentTop)
-            )
-            Column(
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
-                Text(
-                    text = parts.monthText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                    color = accentTop,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-                Text(
-                    text = parts.dayText,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 20.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-                Text(
-                    text = parts.weekdayShortText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1
-                )
-                if (parts.yearText != null) {
-                    Text(
-                        text = parts.yearText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TimelineEventRow(
-    item: EventWithCategory,
-    dateParts: TearOffDateParts,
-    fullDateLabel: String,
-    isToday: Boolean,
-    isFirstInGroup: Boolean,
-    isLastInGroup: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val nodeColor = when (item.event.importance) {
-        ImportanceLevel.VERY_IMPORTANT -> if (isDark) ImportanceVeryImportantDark else ImportanceVeryImportantLight
-        ImportanceLevel.IMPORTANT -> if (isDark) ImportanceImportantDark else ImportanceImportantLight
-        ImportanceLevel.NORMAL -> MaterialTheme.colorScheme.outline
     }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Min),
+            .semantics { contentDescription = fullDateLabel },
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Left tear-off calendar block & chronological rail
-        Column(
-            modifier = Modifier
-                .width(48.dp)
-                .fillMaxHeight(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = chipBg,
+            border = BorderStroke(1.dp, chipBorder)
         ) {
-            if (isFirstInGroup) {
-                TearOffCalendarBadge(
-                    parts = dateParts,
-                    fullDateLabel = fullDateLabel,
-                    isToday = isToday
-                )
-                if (!isLastInGroup) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.5.dp)
-                            .weight(1f)
-                            .background(MaterialTheme.colorScheme.outlineVariant)
-                    )
-                }
-            } else {
+            Row(
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .width(1.5.dp)
-                        .height(22.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
+                        .width(3.dp)
+                        .height(14.dp)
                         .clip(CircleShape)
-                        .background(nodeColor)
+                        .background(accent)
                 )
-                if (!isLastInGroup) {
-                    Box(
-                        modifier = Modifier
-                            .width(1.5.dp)
-                            .weight(1f)
-                            .background(MaterialTheme.colorScheme.outlineVariant)
-                    )
-                }
+                Text(
+                    text = dateParts.dayText,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isToday) accent else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = buildString {
+                        append(dateParts.monthText)
+                        if (dateParts.yearText != null) {
+                            append(" ")
+                            append(dateParts.yearText)
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 
-        EventCard(
-            item = item,
-            onClick = onClick,
-            modifier = Modifier.weight(1f)
+        Column(modifier = Modifier.weight(1f, fill = false)) {
+            Text(
+                text = if (isToday) "Hôm nay · $fullDateLabel" else fullDateLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            thickness = 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
         )
+
+        if (eventCount > 1) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    text = "$eventCount bài",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
     }
 }
 
