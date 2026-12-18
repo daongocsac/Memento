@@ -75,6 +75,9 @@ object VietnameseDateTimeUtils {
     private val instantDateTimeFormatter = ThreadLocal.withInitial {
         SimpleDateFormat("dd/MM/yyyy HH:mm", vietnameseLocale)
     }
+    private val instantTime24hFormatter = ThreadLocal.withInitial {
+        SimpleDateFormat("HH:mm", vietnameseLocale)
+    }
 
     fun formatDateDdMmYyyy(utcMidnightMillis: Long): String {
         return ddMmYyyyFormatter.get()!!.format(Date(utcMidnightMillis))
@@ -105,6 +108,26 @@ object VietnameseDateTimeUtils {
 
     fun formatInstantDateTime(epochMillis: Long): String {
         return instantDateTimeFormatter.get()!!.format(Date(epochMillis))
+    }
+
+    fun formatInstantTime24h(epochMillis: Long): String {
+        return instantTime24hFormatter.get()!!.format(Date(epochMillis))
+    }
+
+    fun formatJournalPostTimestampVi(
+        eventDateMillis: Long,
+        eventTime: String?,
+        createdAtMillis: Long
+    ): String {
+        val weekday = getVietnameseWeekdayFull(eventDateMillis)
+        val dateText = formatDateDdMmYyyy(eventDateMillis)
+        val timeText = eventTime?.takeIf { it.isNotBlank() }
+            ?: if (createdAtMillis > 0L) formatInstantTime24h(createdAtMillis) else null
+        return if (!timeText.isNullOrBlank()) {
+            "$weekday, $dateText, $timeText"
+        } else {
+            "$weekday, $dateText"
+        }
     }
 
     fun formatTime24h(hour: Int, minute: Int): String {

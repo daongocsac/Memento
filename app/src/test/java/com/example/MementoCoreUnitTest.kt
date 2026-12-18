@@ -259,6 +259,14 @@ class MementoCoreUnitTest {
 
         val pastYearParts = VietnameseDateTimeUtils.formatTearOffDateParts(prevYearSameDay, date)
         assertEquals("2024", pastYearParts.yearText)
+
+        val friday = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 12, 18)
+        assertEquals(
+            "Thứ Sáu, 18/12/2026, 15:00",
+            VietnameseDateTimeUtils.formatJournalPostTimestampVi(friday, "15:00", 1_766_000_000_000L)
+        )
+        val fallbackLabel = VietnameseDateTimeUtils.formatJournalPostTimestampVi(friday, null, 1_766_000_000_000L)
+        assertTrue(fallbackLabel.startsWith("Thứ Sáu, 18/12/2026, "))
     }
 
     @Test

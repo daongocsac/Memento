@@ -24,13 +24,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -79,8 +77,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,9 +88,7 @@ import com.example.ui.components.CategoryBadge
 import com.example.ui.components.EventCard
 import com.example.ui.components.MementoBrandMark
 import com.example.util.CategoryIconMapper
-import com.example.util.TearOffDateParts
 import com.example.util.VietnameseDateTimeUtils
-import com.example.util.formatTearOffDateParts
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -107,7 +101,6 @@ fun JournalScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val todayMillis = remember { VietnameseDateTimeUtils.todayUtcMidnightMillis() }
     val todayFormatted = remember { VietnameseDateTimeUtils.formatTodayHeaderVi() }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -230,39 +223,41 @@ fun JournalScreen(
                             }
                         } else {
                             uiState.groups.forEachIndexed { groupIndex, group ->
-                                val dateParts = VietnameseDateTimeUtils.formatTearOffDateParts(
-                                    utcMidnightMillis = group.eventDate,
-                                    referenceTodayMillis = todayMillis
-                                )
-                                val isToday = group.eventDate == todayMillis
-
-                                item(
-                                    key = "group_header_${group.eventDate}",
-                                    contentType = "timeline_date_header"
-                                ) {
-                                    TimelineDateGroupHeader(
-                                        dateParts = dateParts,
-                                        fullDateLabel = group.headerLabel,
-                                        isToday = isToday,
-                                        eventCount = group.events.size,
-                                        modifier = Modifier.padding(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            top = if (groupIndex > 0) 6.dp else 2.dp
-                                        )
-                                    )
-                                }
-
                                 itemsIndexed(
                                     items = group.events,
                                     key = { _, item -> "event_${item.event.id}" },
                                     contentType = { _, _ -> "timeline_event" }
-                                ) { _, item ->
-                                    EventCard(
-                                        item = item,
-                                        onClick = { onEventClick(item.event.id) },
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
+                                ) { index, item ->
+                                    val timestampLabel = remember(
+                                        item.event.eventDate,
+                                        item.event.eventTime,
+                                        item.event.createdAt
+                                    ) {
+                                        VietnameseDateTimeUtils.formatJournalPostTimestampVi(
+                                            eventDateMillis = item.event.eventDate,
+                                            eventTime = item.event.eventTime,
+                                            createdAtMillis = item.event.createdAt
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = if (index == 0 && groupIndex > 0) 6.dp else 2.dp
+                                            ),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        TimelineEntryTimestampHeader(
+                                            timestampLabel = timestampLabel
+                                        )
+                                        EventCard(
+                                            item = item,
+                                            onClick = { onEventClick(item.event.id) },
+                                            showTimeBadge = false
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -901,82 +896,31 @@ private fun JournalHeaderSection(
 }
 
 @Composable
-private fun TimelineDateGroupHeader(
-    dateParts: TearOffDateParts,
-    fullDateLabel: String,
-    isToday: Boolean,
-    eventCount: Int,
+private fun TimelineEntryTimestampHeader(
+    timestampLabel: String,
     modifier: Modifier = Modifier
 ) {
-    val accent = if (isToday) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.secondary
-    }
-    val chipBg = if (isToday) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val chipBorder = if (isToday) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
-
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = fullDateLabel },
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = chipBg,
-            border = BorderStroke(1.dp, chipBorder)
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+            )
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(14.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                )
-                Text(
-                    text = dateParts.dayText,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (isToday) accent else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = buildString {
-                        append(dateParts.monthText)
-                        if (dateParts.yearText != null) {
-                            append(" ")
-                            append(dateParts.yearText)
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accent,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f, fill = false)) {
             Text(
-                text = if (isToday) "Hôm nay · $fullDateLabel" else fullDateLabel,
+                text = timestampLabel,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
         }
 
@@ -985,21 +929,6 @@ private fun TimelineDateGroupHeader(
             thickness = 0.75.dp,
             color = MaterialTheme.colorScheme.outlineVariant
         )
-
-        if (eventCount > 1) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text(
-                    text = "$eventCount bài",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
-        }
     }
 }
 

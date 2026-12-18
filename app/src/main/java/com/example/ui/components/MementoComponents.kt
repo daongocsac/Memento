@@ -248,7 +248,8 @@ fun EventCard(
     modifier: Modifier = Modifier,
     highlightedTitle: AnnotatedString? = null,
     highlightedDescription: AnnotatedString? = null,
-    contentMatchLabel: String? = null
+    contentMatchLabel: String? = null,
+    showTimeBadge: Boolean = true
 ) {
     val event = item.event
     val category = item.category
@@ -356,7 +357,7 @@ fun EventCard(
                         )
                     }
 
-                    if (!event.eventTime.isNullOrBlank()) {
+                    if (showTimeBadge && !event.eventTime.isNullOrBlank()) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
