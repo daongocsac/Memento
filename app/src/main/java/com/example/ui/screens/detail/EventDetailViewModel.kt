@@ -8,6 +8,7 @@ import com.example.data.preferences.MementoPreferences
 import com.example.data.preferences.ReaderFontStyle
 import com.example.data.preferences.ReaderTextSize
 import com.example.data.repository.MementoRepository
+import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -18,8 +19,9 @@ import kotlinx.coroutines.launch
 data class EventDetailUiState(
     val isLoading: Boolean = true,
     val eventWithCategory: EventWithCategory? = null,
-    val readerFontStyle: ReaderFontStyle = ReaderFontStyle.MODERN,
-    val readerTextSize: ReaderTextSize = ReaderTextSize.MEDIUM
+    val readerFontStyle: ReaderFontStyle = ReaderFontStyle.EDITORIAL,
+    val readerTextSize: ReaderTextSize = ReaderTextSize.MEDIUM,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM
 )
 
 class EventDetailViewModel(
@@ -37,8 +39,9 @@ class EventDetailViewModel(
         EventDetailUiState(
             isLoading = false,
             eventWithCategory = item,
-            readerFontStyle = settings?.readerFontStyle ?: ReaderFontStyle.MODERN,
-            readerTextSize = settings?.readerTextSize ?: ReaderTextSize.MEDIUM
+            readerFontStyle = settings?.readerFontStyle ?: ReaderFontStyle.EDITORIAL,
+            readerTextSize = settings?.readerTextSize ?: ReaderTextSize.MEDIUM,
+            themeMode = settings?.themeMode ?: ThemeMode.SYSTEM
         )
     }.stateIn(
         scope = viewModelScope,
@@ -55,6 +58,12 @@ class EventDetailViewModel(
     fun setReaderTextSize(size: ReaderTextSize) {
         viewModelScope.launch {
             preferences?.setReaderTextSize(size)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            preferences?.setThemeMode(mode)
         }
     }
 

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,9 +86,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.preferences.JournalViewMode
 import com.example.ui.components.CategoryBadge
+import com.example.ui.components.CompactJournalRow
 import com.example.ui.components.EventCard
 import com.example.ui.components.MementoBrandMark
+import com.example.ui.theme.LoraFontFamily
 import com.example.util.CategoryIconMapper
 import com.example.util.VietnameseDateTimeUtils
 import kotlinx.coroutines.launch
@@ -138,6 +143,8 @@ fun JournalScreen(
                 item(key = "journal_header", contentType = "journal_header") {
                     JournalHeaderSection(
                         todayFormatted = todayFormatted,
+                        thisMonthEntryCount = uiState.thisMonthEntryCount,
+                        thisMonthWordCount = uiState.thisMonthWordCount,
                         onAddEventClick = onAddEventClick,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -193,6 +200,8 @@ fun JournalScreen(
                                         selectedYear = uiState.selectedYear,
                                         selectedMonth = uiState.selectedMonth,
                                         isFiltered = uiState.isFiltered,
+                                        viewMode = uiState.viewMode,
+                                        onViewModeChange = viewModel::setViewMode,
                                         onSelectAll = viewModel::selectAll,
                                         onSelectCategory = viewModel::selectCategory,
                                         onSelectYear = viewModel::selectYear,
@@ -252,11 +261,18 @@ fun JournalScreen(
                                         TimelineEntryTimestampHeader(
                                             timestampLabel = timestampLabel
                                         )
-                                        EventCard(
-                                            item = item,
-                                            onClick = { onEventClick(item.event.id) },
-                                            showTimeBadge = false
-                                        )
+                                        if (uiState.viewMode == JournalViewMode.COMPACT) {
+                                            CompactJournalRow(
+                                                item = item,
+                                                onClick = { onEventClick(item.event.id) }
+                                            )
+                                        } else {
+                                            EventCard(
+                                                item = item,
+                                                onClick = { onEventClick(item.event.id) },
+                                                showTimeBadge = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -364,6 +380,8 @@ private fun JournalTimelineFilterBar(
     selectedYear: Int?,
     selectedMonth: Int?,
     isFiltered: Boolean,
+    viewMode: JournalViewMode,
+    onViewModeChange: (JournalViewMode) -> Unit,
     onSelectAll: () -> Unit,
     onSelectCategory: (Long?) -> Unit,
     onSelectYear: (Int?) -> Unit,
@@ -390,21 +408,100 @@ private fun JournalTimelineFilterBar(
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Icon(
-                imageVector = Icons.Rounded.CalendarMonth,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = "Dòng thời gian",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Dòng thời gian",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp)
+                ) {
+                    val isMagazine = viewMode == JournalViewMode.MAGAZINE
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (isMagazine) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                            )
+                            .clickable { onViewModeChange(JournalViewMode.MAGAZINE) }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("journal_view_magazine"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Article,
+                                contentDescription = "Chế độ Tạp chí",
+                                tint = if (isMagazine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Tạp chí",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isMagazine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (isMagazine) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (!isMagazine) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                            )
+                            .clickable { onViewModeChange(JournalViewMode.COMPACT) }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("journal_view_compact"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ViewList,
+                                contentDescription = "Chế độ Mục lục",
+                                tint = if (!isMagazine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Mục lục",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (!isMagazine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (!isMagazine) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         LazyRow(
@@ -744,6 +841,8 @@ private fun JournalTimelineFilterBar(
 @Composable
 private fun JournalHeaderSection(
     todayFormatted: String,
+    thisMonthEntryCount: Int,
+    thisMonthWordCount: Int,
     onAddEventClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -849,8 +948,28 @@ private fun JournalHeaderSection(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        if (thisMonthEntryCount > 0) {
+                            Text(
+                                text = "Tháng này: $thisMonthEntryCount bài • $thisMonthWordCount từ",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = LoraFontFamily
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                                    .testTag("journal_monthly_pulse")
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()

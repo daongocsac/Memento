@@ -588,4 +588,72 @@ class MementoCoreUnitTest {
         val unheaded = com.example.util.MementoRichText.toggleLinePrefix(headed, "## ")
         assertEquals("Đoạn một\nTiêu đề mới", unheaded.text)
     }
+
+    @Test
+    fun literaryMarkupDividerInlineImageTemplatesAndSnippetInsertion() {
+        val sample = """
+            Đoạn mở đầu đầy cảm xúc.
+
+            ---
+
+            ![Chiều muộn bên hồ](anh:1)
+
+            ***
+
+            Đoạn kết lắng đọng.
+        """.trimIndent()
+
+        val blocks = com.example.util.MementoRichText.parseBlocks(sample)
+        assertEquals(5, blocks.size)
+        assertTrue(blocks[0] is com.example.util.RichTextBlock.Paragraph)
+        assertEquals(com.example.util.RichTextBlock.Divider, blocks[1])
+        assertEquals(
+            com.example.util.RichTextBlock.InlineImage(oneBasedIndex = 1, caption = "Chiều muộn bên hồ"),
+            blocks[2]
+        )
+        assertEquals(com.example.util.RichTextBlock.Divider, blocks[3])
+        assertTrue(blocks[4] is com.example.util.RichTextBlock.Paragraph)
+
+        assertEquals(setOf(1), com.example.util.MementoRichText.extractInlineImageIndices(sample))
+
+        val plain = com.example.util.MementoRichText.toPlainPreviewText(sample)
+        assertFalse(plain.contains("---"))
+        assertFalse(plain.contains("anh:1"))
+        assertTrue(plain.contains("Đoạn mở đầu"))
+        assertTrue(plain.contains("Đoạn kết"))
+
+        val base = androidx.compose.ui.text.input.TextFieldValue(
+            text = "Dòng đầu tiên.",
+            selection = androidx.compose.ui.text.TextRange(14)
+        )
+        val withDivider = com.example.util.MementoRichText.insertBlockSnippet(base, "---")
+        assertTrue(withDivider.text.contains("Dòng đầu tiên.\n\n---"))
+
+        val withImage = com.example.util.MementoRichText.insertInlineImageMarker(
+            value = base,
+            oneBasedIndex = 2,
+            caption = "Ảnh [mới]"
+        )
+        assertTrue(withImage.text.contains("![Ảnh (mới)](anh:2)"))
+
+        assertEquals(4, com.example.util.MementoRichText.writingTemplates.size)
+        assertTrue(com.example.util.MementoRichText.writingTemplates.all { it.body.isNotBlank() })
+    }
+
+    @Test
+    fun journalViewModelCalculatesCurrentMonthWritingPulse() = runTest {
+        val (repo, _, _) = createTestRepository()
+        val today = VietnameseDateTimeUtils.todayUtcMidnightMillis()
+        val previousYear = VietnameseDateTimeUtils.addDaysUtc(today, -370)
+
+        repo.saveNewEvent("Bài 1", "Hôm nay trời rất đẹp và yên bình", today, null, null, ImportanceLevel.NORMAL, emptyList())
+        repo.saveNewEvent("Bài 2", "Uống trà sáng", today, null, null, ImportanceLevel.NORMAL, emptyList())
+        repo.saveNewEvent("Bài cũ", "Nội dung của năm trước không tính vào tháng này", previousYear, null, null, ImportanceLevel.NORMAL, emptyList())
+
+        val vm = JournalViewModel(repo)
+        val state = vm.uiState.first { !it.isLoading }
+        assertEquals(2, state.thisMonthEntryCount)
+        assertEquals(11, state.thisMonthWordCount)
+    }
 }
+

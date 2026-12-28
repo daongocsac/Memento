@@ -260,7 +260,7 @@ fun MementoAppShell(
                 ) {
                     composable(MementoRoutes.JOURNAL) {
                         val vm: JournalViewModel = viewModel(
-                            factory = JournalViewModel.Factory(appContainer.repository)
+                            factory = JournalViewModel.Factory(appContainer.repository, appContainer.preferences)
                         )
                         JournalScreen(
                             viewModel = vm,

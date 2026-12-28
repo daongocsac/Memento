@@ -4,15 +4,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.EventWithCategory
+import com.example.data.preferences.JournalViewMode
+import com.example.data.preferences.MementoPreferences
 import com.example.data.repository.MementoRepository
+import com.example.util.MementoRichText
 import com.example.util.VietnameseDateTimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class JournalDateGroup(
     val eventDate: Long,
@@ -61,7 +66,10 @@ data class JournalUiState(
     val isFiltered: Boolean = false,
     val isDefaultHomeCapped: Boolean = false,
     val hasMoreGroups: Boolean = false,
-    val remainingGroupCount: Int = 0
+    val remainingGroupCount: Int = 0,
+    val viewMode: JournalViewMode = JournalViewMode.MAGAZINE,
+    val thisMonthEntryCount: Int = 0,
+    val thisMonthWordCount: Int = 0
 )
 
 private data class JournalTimelineFilter(
@@ -72,17 +80,21 @@ private data class JournalTimelineFilter(
 )
 
 class JournalViewModel(
-    repository: MementoRepository
+    repository: MementoRepository,
+    private val preferences: MementoPreferences? = null
 ) : ViewModel() {
 
     private val _timelineFilter = MutableStateFlow(JournalTimelineFilter())
+    private val prefsFlow = preferences?.settingsFlow ?: flowOf(null)
 
     val uiState: StateFlow<JournalUiState> = combine(
         repository.observeAllEvents(),
         repository.observeCategories(),
-        _timelineFilter
-    ) { events, categories, timelineFilter ->
+        _timelineFilter,
+        prefsFlow
+    ) { events, categories, timelineFilter, settings ->
         val todayMillis = VietnameseDateTimeUtils.todayUtcMidnightMillis()
+        val (todayYear, todayMonth, _) = VietnameseDateTimeUtils.getYearMonthDayUtc(todayMillis)
         val historyEntries = events
             .filter { VietnameseDateTimeUtils.isSameMonthDayPreviousYear(it.event.eventDate, todayMillis) }
             .sortedByDescending { it.event.eventDate }
@@ -100,12 +112,19 @@ class JournalViewModel(
         val yearCounts = linkedMapOf<Int, Int>()
         val categoryCounts = linkedMapOf<Long, Int>()
         var uncategorizedCount = 0
+        var thisMonthEntries = 0
+        var thisMonthWords = 0
 
         for (item in events) {
             val (year, month, _) = VietnameseDateTimeUtils.getYearMonthDayUtc(item.event.eventDate)
             val ym = year to month
             monthCounts[ym] = (monthCounts[ym] ?: 0) + 1
             yearCounts[year] = (yearCounts[year] ?: 0) + 1
+
+            if (year == todayYear && month == todayMonth) {
+                thisMonthEntries++
+                thisMonthWords += MementoRichText.countWords(item.event.description).wordCount
+            }
 
             val catId = item.event.categoryId
             if (catId == null) {
@@ -229,7 +248,10 @@ class JournalViewModel(
             isFiltered = isFiltered,
             isDefaultHomeCapped = !isFiltered && events.size > DEFAULT_HOME_MAX_EVENTS,
             hasMoreGroups = isFiltered && remainingGroups > 0,
-            remainingGroupCount = if (isFiltered) remainingGroups else 0
+            remainingGroupCount = if (isFiltered) remainingGroups else 0,
+            viewMode = settings?.journalViewMode ?: JournalViewMode.MAGAZINE,
+            thisMonthEntryCount = thisMonthEntries,
+            thisMonthWordCount = thisMonthWords
         )
     }
         .flowOn(Dispatchers.Default)
@@ -290,6 +312,12 @@ class JournalViewModel(
         )
     }
 
+    fun setViewMode(mode: JournalViewMode) {
+        viewModelScope.launch {
+            preferences?.setJournalViewMode(mode)
+        }
+    }
+
     fun loadMoreGroups() {
         val current = _timelineFilter.value
         _timelineFilter.value = current.copy(
@@ -304,10 +332,13 @@ class JournalViewModel(
         const val UNCATEGORIZED_CATEGORY_ID = -1L
     }
 
-    class Factory(private val repository: MementoRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: MementoRepository,
+        private val preferences: MementoPreferences? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return JournalViewModel(repository) as T
+            return JournalViewModel(repository, preferences) as T
         }
     }
 }

@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 enum class ThemeMode(val labelVi: String) {
     SYSTEM("Theo hệ thống"),
     LIGHT("Giao diện sáng"),
+    SEPIA("Giấy kem cổ điển"),
     DARK("Giao diện tối")
 }
 
@@ -84,6 +85,38 @@ private val DarkColorScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6)
 )
 
+private val SepiaColorScheme = lightColorScheme(
+    primary = SepiaPrimary,
+    onPrimary = Color(0xFFFFFCF5),
+    primaryContainer = SepiaPrimaryContainer,
+    onPrimaryContainer = OnSepiaPrimaryContainer,
+    secondary = SepiaSecondary,
+    onSecondary = Color(0xFFFFFCF5),
+    secondaryContainer = SepiaSecondaryContainer,
+    onSecondaryContainer = OnSepiaSecondaryContainer,
+    tertiary = SepiaTertiary,
+    onTertiary = Color(0xFFFFFCF5),
+    tertiaryContainer = SepiaTertiaryContainer,
+    onTertiaryContainer = OnSepiaTertiaryContainer,
+    background = SepiaBackground,
+    onBackground = TextPrimarySepia,
+    surface = SepiaSurface,
+    onSurface = TextPrimarySepia,
+    surfaceVariant = SepiaSurfaceVariant,
+    onSurfaceVariant = TextSecondarySepia,
+    surfaceContainerLowest = Color(0xFFFFFDF8),
+    surfaceContainerLow = Color(0xFFF8F2E5),
+    surfaceContainer = Color(0xFFF2EADA),
+    surfaceContainerHigh = Color(0xFFECE2CE),
+    surfaceContainerHighest = Color(0xFFE5DAC2),
+    outline = SepiaOutline,
+    outlineVariant = SepiaOutlineVariant,
+    error = ErrorLight,
+    onError = Color.White,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = Color(0xFF410E0B)
+)
+
 val MementoShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -100,10 +133,15 @@ fun MementoTheme(
     val darkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
+        ThemeMode.SEPIA -> false
         ThemeMode.DARK -> true
     }
 
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = when {
+        themeMode == ThemeMode.SEPIA -> SepiaColorScheme
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

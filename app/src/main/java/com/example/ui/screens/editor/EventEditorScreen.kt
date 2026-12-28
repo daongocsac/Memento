@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,15 +19,23 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,19 +49,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.CenterFocusWeak
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatItalic
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Visibility
@@ -61,20 +74,21 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -104,6 +118,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -112,20 +127,23 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.local.CategoryEntity
 import com.example.data.local.ImportanceLevel
+import com.example.data.preferences.ReaderFontStyle
 import com.example.ui.components.DeleteEventConfirmDialog
 import com.example.ui.components.EditorialRichArticleBody
 import com.example.ui.components.FullScreenPhotoViewerDialog
+import com.example.ui.theme.LoraFontFamily
 import com.example.util.CategoryIconMapper
 import com.example.util.MementoRichText
 import com.example.util.VietnameseDateTimeUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -144,11 +162,22 @@ fun EventEditorScreen(
     var showTimePicker by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategoryDialog by remember { mutableStateOf(false) }
+    var showImportanceMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showDiscardWarning by remember { mutableStateOf(false) }
     var previewPhotoIndex by remember { mutableIntStateOf(-1) }
+    var insertPhotoCaptionIndex by remember { mutableIntStateOf(-1) }
     var isPreviewMode by remember { mutableStateOf(false) }
+    var isFocusMode by remember { mutableStateOf(false) }
+
     var descriptionFieldValue by remember { mutableStateOf(TextFieldValue(uiState.description)) }
+    var undoStack by remember { mutableStateOf<List<TextFieldValue>>(emptyList()) }
+
+    fun pushUndoSnapshot(snapshot: TextFieldValue) {
+        if (undoStack.lastOrNull()?.text == snapshot.text) return
+        val next = (undoStack + snapshot).takeLast(25)
+        undoStack = next
+    }
 
     LaunchedEffect(uiState.description) {
         if (descriptionFieldValue.text != uiState.description) {
@@ -175,6 +204,24 @@ fun EventEditorScreen(
         }
     }
 
+    fun applyEditorTransform(transform: (TextFieldValue) -> TextFieldValue) {
+        pushUndoSnapshot(descriptionFieldValue)
+        val next = transform(descriptionFieldValue)
+        descriptionFieldValue = next
+        viewModel.onDescriptionChange(next.text)
+        try {
+            descriptionFocusRequester.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun performUndo() {
+        val previous = undoStack.lastOrNull() ?: return
+        undoStack = undoStack.dropLast(1)
+        descriptionFieldValue = previous
+        viewModel.onDescriptionChange(previous.text)
+    }
+
     fun attemptBack() {
         if (uiState.hasUnsavedChanges) {
             showDiscardWarning = true
@@ -193,26 +240,62 @@ fun EventEditorScreen(
         viewModel.onPhotosPicked(uris)
     }
 
+    fun launchPhotoPicker() {
+        onSuppressNextAutoLock()
+        try {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val selectedCategory = categories.firstOrNull { it.id == uiState.selectedCategoryId }
     val todayMillis = remember { VietnameseDateTimeUtils.todayUtcMidnightMillis() }
     val yesterdayMillis = remember { VietnameseDateTimeUtils.addDaysUtc(todayMillis, -1) }
+    val wordStats = remember(uiState.description) { MementoRichText.countWords(uiState.description) }
+    val inlineIndices = remember(uiState.description) { MementoRichText.extractInlineImageIndices(uiState.description) }
+
+    val dateChipLabel = when (uiState.eventDate) {
+        todayMillis -> "Hôm nay"
+        yesterdayMillis -> "Hôm qua"
+        else -> VietnameseDateTimeUtils.formatDateDdMmYyyy(uiState.eventDate)
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = if (uiState.isEditMode) {
-                            stringResource(R.string.editor_title_edit)
-                        } else {
-                            stringResource(R.string.editor_title_new)
-                        },
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = if (uiState.isEditMode) {
+                                stringResource(R.string.editor_title_edit)
+                            } else {
+                                "Trang viết mới"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = LoraFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = when {
+                                wordStats.wordCount == 0 -> "Sẵn sàng ghi chép"
+                                wordStats.wordCount >= 180 -> "${wordStats.wordCount} từ • ~${wordStats.estimatedMinutes} phút đọc"
+                                else -> "${wordStats.wordCount} từ"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(
@@ -228,7 +311,47 @@ fun EventEditorScreen(
                     }
                 },
                 actions = {
-                    if (uiState.isEditMode) {
+                    IconButton(
+                        onClick = { isFocusMode = !isFocusMode },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("editor_focus_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (isFocusMode) {
+                                Icons.Rounded.CenterFocusWeak
+                            } else {
+                                Icons.Rounded.CenterFocusStrong
+                            },
+                            contentDescription = if (isFocusMode) "Hiện thông tin bài viết" else "Chế độ tập trung viết",
+                            tint = if (isFocusMode) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    IconButton(
+                        onClick = { isPreviewMode = !isPreviewMode },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("editor_preview_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (isPreviewMode) {
+                                Icons.Rounded.EditNote
+                            } else {
+                                Icons.Rounded.Visibility
+                            },
+                            contentDescription = if (isPreviewMode) "Quay lại viết" else "Xem trước trang đọc",
+                            tint = if (isPreviewMode) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    if (uiState.isEditMode && !isFocusMode) {
                         IconButton(
                             onClick = { showDeleteConfirm = true },
                             modifier = Modifier
@@ -242,236 +365,204 @@ fun EventEditorScreen(
                             )
                         }
                     }
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .minimumInteractiveComponentSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Button(
+                            onClick = { viewModel.saveEvent(onSaved) },
+                            enabled = !uiState.isSaving,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .testTag("editor_save_button")
+                        ) {
+                            Text(
+                                text = "Lưu",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 )
             )
+        },
+        bottomBar = {
+            if (!isPreviewMode) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 1.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            EditorToolbarIconButton(
+                                icon = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = "Hoàn tác",
+                                enabled = undoStack.isNotEmpty(),
+                                testTag = "editor_fmt_undo",
+                                onClick = { performUndo() }
+                            )
+                            VerticalToolbarDivider()
+                            EditorToolbarIconButton(
+                                icon = Icons.Rounded.FormatBold,
+                                contentDescription = "Chữ đậm",
+                                testTag = "editor_fmt_bold",
+                                onClick = { applyEditorTransform { MementoRichText.applyInlineWrap(it, "**") } }
+                            )
+                            EditorToolbarIconButton(
+                                icon = Icons.Rounded.FormatItalic,
+                                contentDescription = "Chữ nghiêng",
+                                testTag = "editor_fmt_italic",
+                                onClick = { applyEditorTransform { MementoRichText.applyInlineWrap(it, "*") } }
+                            )
+                            EditorToolbarIconButton(
+                                icon = Icons.Rounded.Title,
+                                contentDescription = "Tiêu đề mục",
+                                testTag = "editor_fmt_heading",
+                                onClick = { applyEditorTransform { MementoRichText.toggleLinePrefix(it, "## ") } }
+                            )
+                            EditorToolbarIconButton(
+                                icon = Icons.Rounded.FormatQuote,
+                                contentDescription = "Khối trích dẫn",
+                                testTag = "editor_fmt_quote",
+                                onClick = { applyEditorTransform { MementoRichText.toggleLinePrefix(it, "> ") } }
+                            )
+                            EditorToolbarIconButton(
+                                icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                                contentDescription = "Danh sách gạch đầu dòng",
+                                testTag = "editor_fmt_bullet",
+                                onClick = { applyEditorTransform { MementoRichText.toggleLinePrefix(it, "- ") } }
+                            )
+                            EditorToolbarIconButton(
+                                icon = Icons.Rounded.HorizontalRule,
+                                contentDescription = "Chèn dấu ngắt đoạn hoa văn",
+                                testTag = "editor_fmt_divider",
+                                onClick = { applyEditorTransform { MementoRichText.insertBlockSnippet(it, "---") } }
+                            )
+                            VerticalToolbarDivider()
+                            EditorToolbarIconButton(
+                                icon = Icons.Rounded.AddPhotoAlternate,
+                                contentDescription = "Thêm hoặc chèn ảnh vào bài",
+                                testTag = "editor_add_photo_button",
+                                onClick = { launchPhotoPicker() }
+                            )
+                        }
+                    }
+                }
+            }
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .imePadding()
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 640.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                    .widthIn(max = 680.dp)
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Primary Section: Prominent Title + Core Date & Category
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                // Compact Metadata Strip (hidden in Focus Mode)
+                AnimatedVisibility(visible = !isFocusMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Thông tin chính",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
+                        PaperMetaChip(
+                            icon = Icons.Rounded.CalendarMonth,
+                            label = dateChipLabel,
+                            highlighted = true,
+                            testTag = "editor_date_picker_button",
+                            onClick = { showDatePicker = true }
                         )
-
-                        OutlinedTextField(
-                            value = uiState.title,
-                            onValueChange = viewModel::onTitleChange,
-                            label = { Text(stringResource(R.string.editor_field_title)) },
-                            placeholder = { Text(stringResource(R.string.editor_field_title_hint)) },
-                            isError = uiState.titleError != null,
-                            supportingText = uiState.titleError?.let { err -> { Text(err) } },
-                            textStyle = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            singleLine = false,
-                            maxLines = 3,
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Sentences,
-                                imeAction = ImeAction.Next
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = {
-                                    try {
-                                        descriptionFocusRequester.requestFocus()
-                                    } catch (_: Exception) {
-                                    }
-                                }
-                            ),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(titleFocusRequester)
-                                .testTag("editor_title_input")
+                        PaperMetaChip(
+                            icon = Icons.Rounded.Schedule,
+                            label = uiState.eventTime ?: "Giờ",
+                            highlighted = uiState.eventTime != null,
+                            testTag = "editor_time_picker_button",
+                            onClick = { showTimePicker = true }
                         )
-
-                        // Primary Date Selector + Quick Shortcuts
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .testTag("editor_date_picker_button")
-                                    .clickable { showDatePicker = true },
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CalendarMonth,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.editor_field_date),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = VietnameseDateTimeUtils.formatFullDateVi(uiState.eventDate),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                FilterChip(
-                                    selected = uiState.eventDate == todayMillis,
-                                    onClick = { viewModel.onDateSelected(todayMillis) },
-                                    label = { Text("Hôm nay") }
-                                )
-                                FilterChip(
-                                    selected = uiState.eventDate == yesterdayMillis,
-                                    onClick = { viewModel.onDateSelected(yesterdayMillis) },
-                                    label = { Text("Hôm qua") }
-                                )
-                                FilterChip(
-                                    selected = uiState.eventDate != todayMillis && uiState.eventDate != yesterdayMillis,
-                                    onClick = { showDatePicker = true },
-                                    label = { Text("Ngày khác...") }
-                                )
-                            }
+                        val rawCatColor = selectedCategory?.let { Color(it.color) }
+                        val catTint = when {
+                            rawCatColor == null -> null
+                            isDark && rawCatColor.luminance() < 0.35f -> lerp(rawCatColor, Color.White, 0.45f)
+                            else -> rawCatColor
                         }
-
-                        // Category Selector
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = stringResource(R.string.editor_field_category),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        PaperMetaChip(
+                            icon = selectedCategory?.let { CategoryIconMapper.iconFor(it.icon) }
+                                ?: Icons.Rounded.Category,
+                            label = selectedCategory?.name ?: "Danh mục",
+                            accentTint = catTint,
+                            highlighted = selectedCategory != null,
+                            testTag = "editor_category_selector",
+                            onClick = { showCategoryDialog = true }
+                        )
+                        Box {
+                            PaperMetaChip(
+                                icon = Icons.Rounded.Flag,
+                                label = uiState.importance.labelVi,
+                                highlighted = uiState.importance != ImportanceLevel.NORMAL,
+                                testTag = "editor_importance_selector",
+                                onClick = { showImportanceMenu = true }
                             )
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .testTag("editor_category_selector")
-                                    .clickable { showCategoryDialog = true },
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            DropdownMenu(
+                                expanded = showImportanceMenu,
+                                onDismissRequest = { showImportanceMenu = false }
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    val rawCatColor = selectedCategory?.let { Color(it.color) }
-                                    val iconTint = when {
-                                        rawCatColor == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        isDark && rawCatColor.luminance() < 0.35f ->
-                                            lerp(rawCatColor, Color.White, 0.45f)
-                                        else -> rawCatColor
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = (rawCatColor ?: MaterialTheme.colorScheme.onSurfaceVariant)
-                                            .copy(alpha = if (isDark) 0.22f else 0.14f),
-                                        modifier = Modifier.size(38.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = selectedCategory?.let {
-                                                    CategoryIconMapper.iconFor(it.icon)
-                                                } ?: Icons.Rounded.Category,
-                                                contentDescription = null,
-                                                tint = iconTint,
-                                                modifier = Modifier.size(20.dp)
+                                ImportanceLevel.entries.forEach { level ->
+                                    val selected = uiState.importance == level
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = level.labelVi,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                             )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = selectedCategory?.name
-                                                ?: stringResource(R.string.editor_field_category_none),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (selectedCategory != null) {
-                                                FontWeight.SemiBold
-                                            } else {
-                                                FontWeight.Normal
-                                            },
-                                            color = if (selectedCategory != null) {
-                                                MaterialTheme.colorScheme.onSurface
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        trailingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Đã chọn",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
                                             }
-                                        )
-                                        Text(
-                                            text = "Chạm để chọn hoặc tạo danh mục mới",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else null,
+                                        onClick = {
+                                            showImportanceMenu = false
+                                            viewModel.onImportanceSelected(level)
+                                        }
                                     )
                                 }
                             }
@@ -479,475 +570,375 @@ fun EventEditorScreen(
                     }
                 }
 
-                // Secondary Section: Optional Details (Time, Importance, Description, Photos)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                // Borderless Literary Title on Open Paper
+                val transparentFieldColors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    errorContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent
+                )
+
+                TextField(
+                    value = uiState.title,
+                    onValueChange = viewModel::onTitleChange,
+                    placeholder = {
+                        Text(
+                            text = "Tiêu đề bài viết...",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = LoraFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 24.sp,
+                                lineHeight = 32.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.58f)
+                        )
+                    },
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = LoraFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 24.sp,
+                        lineHeight = 32.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    isError = uiState.titleError != null,
+                    singleLine = false,
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = {
+                            try {
+                                descriptionFocusRequester.requestFocus()
+                            } catch (_: Exception) {
+                            }
+                        }
+                    ),
+                    colors = transparentFieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(titleFocusRequester)
+                        .testTag("editor_title_input")
+                )
+
+                if (uiState.titleError != null) {
+                    Text(
+                        text = uiState.titleError.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+
+                // Delicate chapter rule under title
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                    )
+                    Text(
+                        text = "✦",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+
+                // Gentle Template Starter Chips for fresh blank entries
+                AnimatedVisibility(
+                    visible = !uiState.isEditMode && uiState.description.isBlank() && !isFocusMode && !isPreviewMode
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Text(
+                            text = "Gợi ý khung viết",
+                            style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MementoRichText.writingTemplates.forEach { template ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            pushUndoSnapshot(descriptionFieldValue)
+                                            val next = TextFieldValue(
+                                                text = template.body,
+                                                selection = TextRange(template.body.length)
+                                            )
+                                            descriptionFieldValue = next
+                                            viewModel.onDescriptionChange(next.text)
+                                            try {
+                                                descriptionFocusRequester.requestFocus()
+                                            } catch (_: Exception) {
+                                            }
+                                        }
+                                        .testTag("editor_template_${template.id}")
+                                ) {
+                                    Text(
+                                        text = template.label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = LoraFontFamily
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Body: Open Writing Canvas OR Literary Reader Preview
+                if (!isPreviewMode) {
+                    TextField(
+                        value = descriptionFieldValue,
+                        onValueChange = { updated ->
+                            if (updated.text != descriptionFieldValue.text &&
+                                kotlin.math.abs(updated.text.length - descriptionFieldValue.text.length) > 12
+                            ) {
+                                pushUndoSnapshot(descriptionFieldValue)
+                            }
+                            descriptionFieldValue = updated
+                            viewModel.onDescriptionChange(updated.text)
+                        },
+                        placeholder = {
+                            Text(
+                                text = "Bắt đầu viết những dòng suy ngẫm của bạn...\n\nMẹo: Dùng thanh công cụ bên dưới để in đậm, trích dẫn, ngắt đoạn hoặc chèn ảnh minh họa kèm chú thích.",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = LoraFontFamily,
+                                    fontSize = 17.sp,
+                                    lineHeight = 27.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.56f)
+                            )
+                        },
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = LoraFontFamily,
+                            fontSize = 17.sp,
+                            lineHeight = 27.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Start
+                        ),
+                        singleLine = false,
+                        minLines = 12,
+                        maxLines = Int.MAX_VALUE,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Default
+                        ),
+                        colors = transparentFieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(descriptionFocusRequester)
+                            .testTag("editor_description_input")
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 240.dp)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("editor_preview_surface")
+                    ) {
+                        if (uiState.description.isBlank()) {
+                            Text(
+                                text = "Chưa có nội dung để xem trước. Chạm biểu tượng bút ở góc trên để tiếp tục viết.",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = LoraFontFamily,
+                                    fontStyle = FontStyle.Italic
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp)
+                            )
+                        } else {
+                            EditorialRichArticleBody(
+                                rawText = uiState.description,
+                                fontStyle = ReaderFontStyle.EDITORIAL,
+                                attachments = uiState.attachments,
+                                onInlinePhotoClick = { idx -> previewPhotoIndex = idx },
+                                showEndOrnament = true,
+                                enableLiteraryOpening = true
+                            )
+                        }
+                    }
+                }
+
+                // Attached Photos Strip (with "Chèn" inline button!)
+                AnimatedVisibility(visible = uiState.attachments.isNotEmpty() && !isFocusMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Chi tiết bổ sung",
+                                text = "Ảnh đính kèm (${uiState.attachments.size})",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(999.dp)
-                            ) {
-                                Text(
-                                    text = "Tùy chọn",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-
-                        // Optional 24h Time Selector
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(14.dp))
-                                .testTag("editor_time_picker_button")
-                                .clickable { showTimePicker = true },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Schedule,
-                                    contentDescription = null,
-                                    tint = if (uiState.eventTime != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.editor_field_time),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = uiState.eventTime ?: "Không đặt giờ (bỏ trống)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (uiState.eventTime != null) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        fontWeight = if (uiState.eventTime != null) {
-                                            FontWeight.SemiBold
-                                        } else {
-                                            FontWeight.Normal
-                                        }
-                                    )
-                                }
-                                if (uiState.eventTime != null) {
-                                    IconButton(
-                                        onClick = { viewModel.onClearTime() },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Xóa giờ",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Importance Level (FlowRow scales gracefully for large fonts)
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = stringResource(R.string.editor_field_importance),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Chạm \"Chèn\" để đặt ảnh kèm chú thích vào bài",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                ImportanceLevel.entries.forEach { level ->
-                                    val selected = uiState.importance == level
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { viewModel.onImportanceSelected(level) },
-                                        label = {
-                                            Text(
-                                                text = level.labelVi,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        leadingIcon = if (selected) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        } else null,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        ),
-                                        modifier = Modifier.testTag("importance_chip_${level.storageKey}")
-                                    )
-                                }
-                            }
                         }
 
-                        // Rich Blog Writer Section (Formatting Toolbar + Word Counter + Preview Toggle)
-                        val wordStats = remember(uiState.description) {
-                            MementoRichText.countWords(uiState.description)
-                        }
-                        fun applyEditorTransform(transform: (TextFieldValue) -> TextFieldValue) {
-                            val next = transform(descriptionFieldValue)
-                            descriptionFieldValue = next
-                            viewModel.onDescriptionChange(next.text)
-                            try {
-                                descriptionFocusRequester.requestFocus()
-                            } catch (_: Exception) {
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(R.string.editor_field_description),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = when {
-                                            wordStats.wordCount == 0 -> "Hỗ trợ **đậm**, *nghiêng*, ## tiêu đề, > trích dẫn"
-                                            wordStats.wordCount >= 180 -> "${wordStats.wordCount} từ • ~${wordStats.estimatedMinutes} phút đọc"
-                                            else -> "${wordStats.wordCount} từ"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                FilterChip(
-                                    selected = isPreviewMode,
-                                    onClick = { isPreviewMode = !isPreviewMode },
-                                    label = {
-                                        Text(
-                                            text = if (isPreviewMode) "Viết" else "Xem trước",
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (isPreviewMode) {
-                                                Icons.Rounded.EditNote
-                                            } else {
-                                                Icons.Rounded.Visibility
-                                            },
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("editor_preview_toggle")
-                                )
-                            }
-
-                            if (!isPreviewMode) {
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            itemsIndexed(uiState.attachments, key = { idx, path -> "${idx}_$path" }) { index, path ->
+                                val context = LocalContext.current
+                                val existingFile by produceState<File?>(
+                                    initialValue = null,
+                                    key1 = path
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState())
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        EditorFormatButton(
-                                            icon = Icons.Rounded.FormatBold,
-                                            label = "Đậm",
-                                            contentDescription = "Chữ đậm",
-                                            testTag = "editor_fmt_bold",
-                                            onClick = {
-                                                applyEditorTransform {
-                                                    MementoRichText.applyInlineWrap(it, "**")
-                                                }
-                                            }
-                                        )
-                                        EditorFormatButton(
-                                            icon = Icons.Rounded.FormatItalic,
-                                            label = "Nghiêng",
-                                            contentDescription = "Chữ nghiêng",
-                                            testTag = "editor_fmt_italic",
-                                            onClick = {
-                                                applyEditorTransform {
-                                                    MementoRichText.applyInlineWrap(it, "*")
-                                                }
-                                            }
-                                        )
-                                        EditorFormatButton(
-                                            icon = Icons.Rounded.Title,
-                                            label = "Tiêu đề",
-                                            contentDescription = "Tiêu đề mục",
-                                            testTag = "editor_fmt_heading",
-                                            onClick = {
-                                                applyEditorTransform {
-                                                    MementoRichText.toggleLinePrefix(it, "## ")
-                                                }
-                                            }
-                                        )
-                                        EditorFormatButton(
-                                            icon = Icons.Rounded.FormatQuote,
-                                            label = "Trích dẫn",
-                                            contentDescription = "Khối trích dẫn",
-                                            testTag = "editor_fmt_quote",
-                                            onClick = {
-                                                applyEditorTransform {
-                                                    MementoRichText.toggleLinePrefix(it, "> ")
-                                                }
-                                            }
-                                        )
-                                        EditorFormatButton(
-                                            icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
-                                            label = "Danh sách",
-                                            contentDescription = "Danh sách gạch đầu dòng",
-                                            testTag = "editor_fmt_bullet",
-                                            onClick = {
-                                                applyEditorTransform {
-                                                    MementoRichText.toggleLinePrefix(it, "- ")
-                                                }
-                                            }
-                                        )
+                                    value = withContext(Dispatchers.IO) {
+                                        File(path).takeIf { it.exists() && it.isFile }
                                     }
                                 }
+                                val photoFile = existingFile
+                                val isPlacedInline = (index + 1) in inlineIndices
 
-                                OutlinedTextField(
-                                    value = descriptionFieldValue,
-                                    onValueChange = { updated ->
-                                        descriptionFieldValue = updated
-                                        viewModel.onDescriptionChange(updated.text)
-                                    },
-                                    placeholder = { Text(stringResource(R.string.editor_field_description_hint)) },
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        textAlign = TextAlign.Start
-                                    ),
-                                    singleLine = false,
-                                    minLines = 7,
-                                    maxLines = Int.MAX_VALUE,
-                                    keyboardOptions = KeyboardOptions(
-                                        capitalization = KeyboardCapitalization.Sentences,
-                                        keyboardType = KeyboardType.Text,
-                                        imeAction = ImeAction.Default
-                                    ),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .focusRequester(descriptionFocusRequester)
-                                        .testTag("editor_description_input")
-                                )
-                            } else {
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 180.dp)
-                                        .testTag("editor_preview_surface"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    if (uiState.description.isBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(96.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .border(
+                                                if (isPlacedInline) 1.5.dp else 1.dp,
+                                                if (isPlacedInline) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant
+                                                },
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable(enabled = photoFile != null) { previewPhotoIndex = index }
+                                    ) {
+                                        if (photoFile != null) {
+                                            val tileRequest = remember(photoFile.path, context) {
+                                                ImageRequest.Builder(context)
+                                                    .data(photoFile)
+                                                    .size(288, 288)
+                                                    .crossfade(true)
+                                                    .build()
+                                            }
+                                            AsyncImage(
+                                                model = tileRequest,
+                                                contentDescription = "Ảnh đính kèm ${index + 1}",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier.fillMaxSize()
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.BrokenImage,
+                                                        contentDescription = "Ảnh bị thiếu",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(20.dp),
+                                                .align(Alignment.TopEnd)
+                                                .padding(3.dp)
+                                                .minimumInteractiveComponentSize()
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.65f))
+                                                .clickable { viewModel.onRemovePhoto(path) },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = "Chưa có nội dung để xem trước. Chuyển sang \"Viết\" để bắt đầu bài viết.",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Gỡ ảnh",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(15.dp)
                                             )
                                         }
-                                    } else {
-                                        EditorialRichArticleBody(
-                                            rawText = uiState.description,
-                                            modifier = Modifier.padding(16.dp)
-                                        )
                                     }
-                                }
-                            }
-                        }
 
-                        // Photo Attachments
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.editor_field_photos),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 12.dp)
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        onSuppressNextAutoLock()
-                                        try {
-                                            photoPickerLauncher.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        } catch (_: ActivityNotFoundException) {
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("editor_add_photo_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AddPhotoAlternate,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.editor_add_photos))
-                                }
-                            }
-
-                            if (uiState.attachments.isNotEmpty()) {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    itemsIndexed(uiState.attachments, key = { idx, path -> "${idx}_$path" }) { index, path ->
-                                        val context = LocalContext.current
-                                        val existingFile by produceState<File?>(
-                                            initialValue = null,
-                                            key1 = path
-                                        ) {
-                                            value = withContext(Dispatchers.IO) {
-                                                File(path).takeIf { it.exists() && it.isFile }
-                                            }
-                                        }
-                                        val photoFile = existingFile
-                                        Box(
-                                            modifier = Modifier
-                                                .size(104.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .border(
-                                                    1.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant,
-                                                    RoundedCornerShape(14.dp)
-                                                )
-                                                .clickable(enabled = photoFile != null) { previewPhotoIndex = index }
-                                        ) {
-                                            if (photoFile != null) {
-                                                val tileRequest = remember(photoFile.path, context) {
-                                                    ImageRequest.Builder(context)
-                                                        .data(photoFile)
-                                                        .size(312, 312)
-                                                        .crossfade(true)
-                                                        .build()
-                                                }
-                                                AsyncImage(
-                                                    model = tileRequest,
-                                                    contentDescription = "Ảnh đính kèm ${index + 1}",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
+                                    if (!isPreviewMode) {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = if (isPlacedInline) {
+                                                MaterialTheme.colorScheme.primaryContainer
                                             } else {
-                                                Surface(
-                                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                                    shape = RoundedCornerShape(14.dp),
-                                                    modifier = Modifier.fillMaxSize()
-                                                ) {
-                                                    Column(
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .padding(8.dp),
-                                                        verticalArrangement = Arrangement.Center,
-                                                        horizontalAlignment = Alignment.CenterHorizontally
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.BrokenImage,
-                                                            contentDescription = "Ảnh bị thiếu",
-                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(24.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.height(4.dp))
-                                                        Text(
-                                                            text = "Thiếu ảnh",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Box(
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp)
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color.Black.copy(alpha = 0.65f))
-                                                    .clickable { viewModel.onRemovePhoto(path) },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Gỡ ảnh",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .clickable { insertPhotoCaptionIndex = index + 1 }
+                                                .testTag("editor_insert_photo_${index + 1}")
+                                        ) {
+                                            Text(
+                                                text = if (isPlacedInline) "Đã chèn #${index + 1}" else "Chèn ảnh #${index + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (isPlacedInline) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -956,36 +947,65 @@ fun EventEditorScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Save Button
-                Button(
-                    onClick = { viewModel.saveEvent(onSaved) },
-                    enabled = !uiState.isSaving,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 54.dp)
-                        .testTag("editor_save_button")
-                ) {
-                    Text(
-                        text = if (uiState.isEditMode) {
-                            stringResource(R.string.editor_update)
-                        } else {
-                            stringResource(R.string.editor_save)
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Spacer(modifier = Modifier.height(if (isPreviewMode) 32.dp else 20.dp))
+                if (isPreviewMode) {
+                    Spacer(modifier = Modifier.navigationBarsPadding())
                 }
-
-                Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+
+    if (insertPhotoCaptionIndex > 0) {
+        var caption by remember { mutableStateOf("") }
+        val photoNumber = insertPhotoCaptionIndex
+        AlertDialog(
+            onDismissRequest = { insertPhotoCaptionIndex = -1 },
+            title = {
+                Text(
+                    text = "Chèn ảnh #$photoNumber vào bài",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = LoraFontFamily),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Ảnh sẽ được đặt tại vị trí con trỏ trong bài viết.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = caption,
+                        onValueChange = { caption = it },
+                        label = { Text("Chú thích dưới ảnh (tùy chọn)") },
+                        placeholder = { Text("Ví dụ: Chiều muộn bên hồ...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        insertPhotoCaptionIndex = -1
+                        applyEditorTransform {
+                            MementoRichText.insertInlineImageMarker(
+                                value = it,
+                                oneBasedIndex = photoNumber,
+                                caption = caption
+                            )
+                        }
+                    }
+                ) {
+                    Text("Chèn vào bài")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { insertPhotoCaptionIndex = -1 }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 
     if (showCategoryDialog) {
@@ -1059,11 +1079,25 @@ fun EventEditorScreen(
                 )
             },
             text = {
-                Box(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TimePicker(state = timePickerState)
+                    if (uiState.eventTime != null) {
+                        TextButton(
+                            onClick = {
+                                viewModel.onClearTime()
+                                showTimePicker = false
+                            }
+                        ) {
+                            Text(
+                                text = "Bỏ đặt giờ",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1136,6 +1170,101 @@ fun EventEditorScreen(
             photoPaths = uiState.attachments,
             initialIndex = previewPhotoIndex,
             onDismiss = { previewPhotoIndex = -1 }
+        )
+    }
+}
+
+@Composable
+private fun PaperMetaChip(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean,
+    testTag: String,
+    accentTint: Color? = null,
+    onClick: () -> Unit
+) {
+    val containerColor = if (highlighted) {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val contentColor = when {
+        accentTint != null -> accentTint
+        highlighted -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor,
+        border = BorderStroke(
+            0.75.dp,
+            if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+            else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (highlighted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun VerticalToolbarDivider() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 4.dp)
+            .width(1.dp)
+            .height(22.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant)
+    )
+}
+
+@Composable
+private fun EditorToolbarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    testTag: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(48.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+            },
+            modifier = Modifier.size(21.dp)
         )
     }
 }
@@ -1325,6 +1454,7 @@ private fun EditorCreateCategoryDialog(
                         val isSelected = selectedIcon == option.key
                         Surface(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(42.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { selectedIcon = option.key },
@@ -1363,7 +1493,8 @@ private fun EditorCreateCategoryDialog(
                         val isSelected = selectedColor == swatch
                         Box(
                             modifier = Modifier
-                                .size(32.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(34.dp)
                                 .clip(CircleShape)
                                 .background(Color(swatch))
                                 .then(
@@ -1409,39 +1540,3 @@ private fun EditorCreateCategoryDialog(
         }
     )
 }
-
-@Composable
-private fun EditorFormatButton(
-    icon: ImageVector,
-    label: String,
-    contentDescription: String,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    TextButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .minimumInteractiveComponentSize()
-            .testTag(testTag)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-

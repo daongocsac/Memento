@@ -46,6 +46,11 @@ enum class ReaderTextSize(val labelVi: String, val bodySp: Int, val lineHeightSp
     LARGE("Lớn", 19, 30)
 }
 
+enum class JournalViewMode(val labelVi: String) {
+    MAGAZINE("Tạp chí"),
+    COMPACT("Mục lục")
+}
+
 data class BackupHistoryState(
     val timestamp: Long? = null,
     val fileName: String? = null,
@@ -88,8 +93,9 @@ data class AppSettingsState(
     val lastBackupTimestamp: Long? = null,
     val backupHistory: BackupHistoryState = BackupHistoryState(),
     val autoBackup: AutoBackupSettingsState = AutoBackupSettingsState(),
-    val readerFontStyle: ReaderFontStyle = ReaderFontStyle.MODERN,
-    val readerTextSize: ReaderTextSize = ReaderTextSize.MEDIUM
+    val readerFontStyle: ReaderFontStyle = ReaderFontStyle.EDITORIAL,
+    val readerTextSize: ReaderTextSize = ReaderTextSize.MEDIUM,
+    val journalViewMode: JournalViewMode = JournalViewMode.MAGAZINE
 )
 
 class MementoPreferences(
@@ -126,6 +132,7 @@ class MementoPreferences(
         val AUTO_BACKUP_LAST_MESSAGE = stringPreferencesKey("auto_backup_last_message")
         val READER_FONT_STYLE = stringPreferencesKey("reader_font_style")
         val READER_TEXT_SIZE = stringPreferencesKey("reader_text_size")
+        val JOURNAL_VIEW_MODE = stringPreferencesKey("journal_view_mode")
     }
 
     val settingsFlow: Flow<AppSettingsState> = context.mementoDataStore.data.map { prefs ->
@@ -189,10 +196,13 @@ class MementoPreferences(
             ),
             readerFontStyle = ReaderFontStyle.entries
                 .firstOrNull { it.name == prefs[Keys.READER_FONT_STYLE] }
-                ?: ReaderFontStyle.MODERN,
+                ?: ReaderFontStyle.EDITORIAL,
             readerTextSize = ReaderTextSize.entries
                 .firstOrNull { it.name == prefs[Keys.READER_TEXT_SIZE] }
-                ?: ReaderTextSize.MEDIUM
+                ?: ReaderTextSize.MEDIUM,
+            journalViewMode = JournalViewMode.entries
+                .firstOrNull { it.name == prefs[Keys.JOURNAL_VIEW_MODE] }
+                ?: JournalViewMode.MAGAZINE
         )
     }
 
@@ -255,6 +265,12 @@ class MementoPreferences(
     suspend fun setReaderTextSize(size: ReaderTextSize) {
         context.mementoDataStore.edit { prefs ->
             prefs[Keys.READER_TEXT_SIZE] = size.name
+        }
+    }
+
+    suspend fun setJournalViewMode(mode: JournalViewMode) {
+        context.mementoDataStore.edit { prefs ->
+            prefs[Keys.JOURNAL_VIEW_MODE] = mode.name
         }
     }
 

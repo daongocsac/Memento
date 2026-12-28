@@ -329,15 +329,19 @@ fun EventDetailScreen(
                 val event = item.event
                 val category = item.category
 
+                val inlineImageIndices = remember(event.description) {
+                    MementoRichText.extractInlineImageIndices(event.description)
+                }
                 val wordStats = remember(event.description) {
                     MementoRichText.countWords(event.description)
                 }
                 val heroPhotoFile by produceState<File?>(
                     initialValue = null,
-                    key1 = event.attachments.firstOrNull()
+                    key1 = event.attachments.firstOrNull(),
+                    key2 = inlineImageIndices
                 ) {
                     val firstPath = event.attachments.firstOrNull()
-                    value = if (firstPath != null) {
+                    value = if (firstPath != null && 1 !in inlineImageIndices) {
                         withContext(Dispatchers.IO) {
                             File(firstPath).takeIf { it.exists() && it.isFile }
                         }
@@ -365,7 +369,9 @@ fun EventDetailScreen(
                                 fontStyle = uiState.readerFontStyle,
                                 textSize = uiState.readerTextSize,
                                 onFontStyleChange = viewModel::setReaderFontStyle,
-                                onTextSizeChange = viewModel::setReaderTextSize
+                                onTextSizeChange = viewModel::setReaderTextSize,
+                                currentThemeMode = uiState.themeMode,
+                                onThemeModeChange = viewModel::setThemeMode
                             )
                         }
 
@@ -557,6 +563,10 @@ fun EventDetailScreen(
                                     rawText = event.description,
                                     fontStyle = uiState.readerFontStyle,
                                     textSize = uiState.readerTextSize,
+                                    attachments = event.attachments,
+                                    onInlinePhotoClick = { idx -> previewPhotoIndex = idx },
+                                    showEndOrnament = true,
+                                    enableLiteraryOpening = true,
                                     modifier = Modifier.padding(vertical = 2.dp)
                                 )
                             }
@@ -581,7 +591,7 @@ fun EventDetailScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "Hình ảnh đính kèm (${event.attachments.size})",
+                                                text = "Tất cả ảnh (${event.attachments.size})",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold
                                             )

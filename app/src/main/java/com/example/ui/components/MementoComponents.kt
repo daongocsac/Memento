@@ -99,6 +99,7 @@ import com.example.ui.theme.ImportanceImportantDark
 import com.example.ui.theme.ImportanceImportantLight
 import com.example.ui.theme.ImportanceNormalBgDark
 import com.example.ui.theme.ImportanceNormalBgLight
+import com.example.ui.theme.LoraFontFamily
 import com.example.ui.theme.ImportanceNormalDark
 import com.example.ui.theme.ImportanceNormalLight
 import com.example.ui.theme.ImportanceVeryImportantBgDark
@@ -338,9 +339,13 @@ fun EventCard(
                     if (highlightedTitle != null) {
                         Text(
                             text = highlightedTitle,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = LoraFontFamily,
+                                fontSize = 17.5.sp,
+                                lineHeight = 23.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -348,9 +353,13 @@ fun EventCard(
                     } else {
                         Text(
                             text = event.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = LoraFontFamily,
+                                fontSize = 17.5.sp,
+                                lineHeight = 23.sp
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -591,6 +600,154 @@ fun EventCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun CompactJournalRow(
+    item: EventWithCategory,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val event = item.event
+    val category = item.category
+    val context = LocalContext.current
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+    val accentColor = when (event.importance) {
+        ImportanceLevel.VERY_IMPORTANT -> if (isDark) ImportanceVeryImportantDark else ImportanceVeryImportantLight
+        ImportanceLevel.IMPORTANT -> if (isDark) ImportanceImportantDark else ImportanceImportantLight
+        ImportanceLevel.NORMAL -> MaterialTheme.colorScheme.outlineVariant
+    }
+
+    val plainPreview = remember(event.description) {
+        MementoRichText.toPlainPreviewText(event.description).replace('\n', ' ').trim()
+    }
+    val wordCount = remember(event.description) {
+        MementoRichText.countWords(event.description).wordCount
+    }
+    val thumbnailFile by produceState<File?>(
+        initialValue = null,
+        key1 = event.attachments.firstOrNull()
+    ) {
+        val firstPath = event.attachments.firstOrNull()
+        value = if (firstPath != null) {
+            withContext(Dispatchers.IO) {
+                File(firstPath).takeIf { it.exists() && it.isFile }
+            }
+        } else {
+            null
+        }
+    }
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .minimumInteractiveComponentSize()
+            .testTag("compact_event_card_${event.id}")
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (isDark) 0.dp else 0.5.dp
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 2.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = LoraFontFamily,
+                        fontSize = 15.5.sp,
+                        lineHeight = 20.sp
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (plainPreview.isNotBlank()) {
+                    Text(
+                        text = plainPreview,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (category != null) {
+                        Text(
+                            text = category.name,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (wordCount > 0) {
+                        Text(
+                            text = if (category != null) "• $wordCount từ" else "$wordCount từ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (event.attachments.size > 1) {
+                        Text(
+                            text = "• ${event.attachments.size} ảnh",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            val thumb = thumbnailFile
+            if (thumb != null) {
+                val request = remember(thumb.path, context) {
+                    ImageRequest.Builder(context)
+                        .data(thumb)
+                        .size(192, 192)
+                        .crossfade(true)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = "Ảnh bài viết",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                )
             }
         }
     }

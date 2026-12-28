@@ -15,7 +15,15 @@ sealed class RichTextBlock {
     data class Quote(val text: String) : RichTextBlock()
     data class Bullet(val text: String) : RichTextBlock()
     data class Paragraph(val text: String) : RichTextBlock()
+    data object Divider : RichTextBlock()
+    data class InlineImage(val oneBasedIndex: Int, val caption: String) : RichTextBlock()
 }
+
+data class WritingTemplate(
+    val id: String,
+    val label: String,
+    val body: String
+)
 
 data class WordCountStats(
     val wordCount: Int,
@@ -56,12 +64,31 @@ object MementoRichText {
             }
         }
 
+        val dividerRegex = Regex("^([-*_]\\s*){3,}$")
+        val inlineImageRegex = Regex("^!\\[([^\\]]*)\\]\\(anh:(\\d+)\\)$", RegexOption.IGNORE_CASE)
+
         for (rawLine in lines) {
             val trimmedStart = rawLine.trimStart()
+            val trimmed = trimmedStart.trimEnd()
+            val imageMatch = inlineImageRegex.matchEntire(trimmed)
             when {
                 trimmedStart.isBlank() -> {
                     flushQuote()
                     flushParagraph()
+                }
+                imageMatch != null -> {
+                    flushQuote()
+                    flushParagraph()
+                    val caption = imageMatch.groupValues[1].trim()
+                    val index = imageMatch.groupValues[2].toIntOrNull()
+                    if (index != null && index >= 1) {
+                        blocks.add(RichTextBlock.InlineImage(oneBasedIndex = index, caption = caption))
+                    }
+                }
+                dividerRegex.matches(trimmed) -> {
+                    flushQuote()
+                    flushParagraph()
+                    blocks.add(RichTextBlock.Divider)
                 }
                 trimmedStart.startsWith("## ") -> {
                     flushQuote()
@@ -194,18 +221,28 @@ object MementoRichText {
         return -1
     }
 
+    fun extractInlineImageIndices(rawText: String): Set<Int> {
+        if (rawText.isBlank()) return emptySet()
+        return parseBlocks(rawText)
+            .filterIsInstance<RichTextBlock.InlineImage>()
+            .map { it.oneBasedIndex }
+            .toSet()
+    }
+
     fun toPlainPreviewText(rawText: String): String {
         if (rawText.isBlank()) return ""
         val blocks = parseBlocks(rawText)
         if (blocks.isEmpty()) return rawText.trim()
-        return blocks.joinToString("\n") { block ->
+        return blocks.mapNotNull { block ->
             when (block) {
                 is RichTextBlock.Heading -> parseInlineAnnotatedString(block.text).text
                 is RichTextBlock.Quote -> "“${parseInlineAnnotatedString(block.text).text}”"
                 is RichTextBlock.Bullet -> "• ${parseInlineAnnotatedString(block.text).text}"
                 is RichTextBlock.Paragraph -> parseInlineAnnotatedString(block.text).text
+                is RichTextBlock.Divider -> null
+                is RichTextBlock.InlineImage -> null
             }
-        }
+        }.joinToString("\n")
     }
 
     fun countWords(rawText: String): WordCountStats {
@@ -315,4 +352,62 @@ object MementoRichText {
             selection = TextRange(newCursor)
         )
     }
+
+    fun insertBlockSnippet(value: TextFieldValue, snippet: String): TextFieldValue {
+        val text = value.text
+        val cursor = value.selection.end.coerceIn(0, text.length)
+        val before = text.substring(0, cursor)
+        val after = text.substring(cursor)
+        val leadingNewlines = when {
+            before.isEmpty() -> ""
+            before.endsWith("\n\n") -> ""
+            before.endsWith("\n") -> "\n"
+            else -> "\n\n"
+        }
+        val trailingNewlines = when {
+            after.isEmpty() -> "\n\n"
+            after.startsWith("\n\n") -> ""
+            after.startsWith("\n") -> "\n"
+            else -> "\n\n"
+        }
+        val inserted = leadingNewlines + snippet + trailingNewlines
+        val newText = before + inserted + after
+        val newCursor = (before.length + inserted.length).coerceIn(0, newText.length)
+        return TextFieldValue(
+            text = newText,
+            selection = TextRange(newCursor)
+        )
+    }
+
+    fun insertInlineImageMarker(
+        value: TextFieldValue,
+        oneBasedIndex: Int,
+        caption: String = "Chú thích ảnh"
+    ): TextFieldValue {
+        val safeCaption = caption.replace('[', '(').replace(']', ')').trim()
+        return insertBlockSnippet(value, "![$safeCaption](anh:$oneBasedIndex)")
+    }
+
+    val writingTemplates: List<WritingTemplate> = listOf(
+        WritingTemplate(
+            id = "essay",
+            label = "Tản văn",
+            body = "> Một câu mở đầu hoặc dòng suy ngẫm...\n\nHôm nay,\n\n---\n\nĐiều đọng lại sau cùng là"
+        ),
+        WritingTemplate(
+            id = "daily",
+            label = "Nhật ký ngày",
+            body = "## Chuyện hôm nay\n\n\n## Điều đáng nhớ\n- \n- \n\n## Một dòng gửi ngày mai\n> "
+        ),
+        WritingTemplate(
+            id = "travel",
+            label = "Chuyến đi",
+            body = "## Khởi hành\n\n\n## Khoảnh khắc đẹp nhất\n\n\n---\n\n## Ghi chú nhỏ\n- Địa điểm: \n- Cảm xúc: "
+        ),
+        WritingTemplate(
+            id = "book",
+            label = "Đọc sách",
+            body = "## Đoạn trích tâm đắc\n> \n\n## Suy nghĩ cá nhân\n\n"
+        )
+    )
 }
