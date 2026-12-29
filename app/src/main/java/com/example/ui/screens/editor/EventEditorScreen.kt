@@ -66,6 +66,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.FormatBold
+import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FormatItalic
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.HorizontalRule
@@ -122,13 +123,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -143,9 +150,11 @@ import com.example.data.preferences.ReaderFontStyle
 import com.example.ui.components.DeleteEventConfirmDialog
 import com.example.ui.components.EditorialRichArticleBody
 import com.example.ui.components.FullScreenPhotoViewerDialog
+import com.example.ui.theme.BeVietnamProFontFamily
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.CategoryIconMapper
 import com.example.util.MementoRichText
+import com.example.util.RichTextColor
 import com.example.util.VietnameseDateTimeUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -276,6 +285,8 @@ fun EventEditorScreen(
     var insertPhotoCaptionIndex by remember { mutableIntStateOf(-1) }
     var isPreviewMode by remember { mutableStateOf(false) }
     var isFocusMode by remember { mutableStateOf(false) }
+    var showColorPalette by remember { mutableStateOf(false) }
+    var selectedTextColor by remember { mutableStateOf(RichTextColor.DEFAULT) }
 
     var nextSegId by remember { mutableLongStateOf(1L) }
     fun allocateId(): Long = nextSegId++
@@ -631,6 +642,83 @@ fun EventEditorScreen(
                             thickness = 0.75.dp,
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
+                        AnimatedVisibility(visible = showColorPalette) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Column {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState())
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RichTextColor.entries.forEach { richColor ->
+                                            val isSelected = selectedTextColor == richColor
+                                            val swatchColor = if (richColor == RichTextColor.DEFAULT) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                richColor.colorFor(isDark)
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable {
+                                                        selectedTextColor = richColor
+                                                        applyEditorTransform {
+                                                            MementoRichText.applyTextColor(it, richColor)
+                                                        }
+                                                        showColorPalette = false
+                                                    }
+                                                    .testTag("editor_color_${richColor.key}"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(swatchColor)
+                                                        .border(
+                                                            width = if (isSelected) 2.5.dp else 1.dp,
+                                                            color = if (isSelected) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.outlineVariant
+                                                            },
+                                                            shape = CircleShape
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (richColor == RichTextColor.DEFAULT) {
+                                                        Text(
+                                                            text = "A",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.surface,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    } else if (isSelected) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = richColor.labelVi,
+                                                            tint = if (isDark) Color.Black else Color.White,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
+                                }
+                            }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -659,6 +747,44 @@ fun EventEditorScreen(
                                 testTag = "editor_fmt_italic",
                                 onClick = { applyEditorTransform { MementoRichText.applyInlineWrap(it, "*") } }
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showColorPalette = !showColorPalette }
+                                    .testTag("editor_fmt_color"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FormatColorText,
+                                        contentDescription = "Tô màu chữ",
+                                        tint = if (showColorPalette || selectedTextColor != RichTextColor.DEFAULT) {
+                                            if (selectedTextColor == RichTextColor.DEFAULT) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                selectedTextColor.colorFor(isDark)
+                                            }
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        },
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(16.dp)
+                                            .height(2.5.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selectedTextColor == RichTextColor.DEFAULT) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                                } else {
+                                                    selectedTextColor.colorFor(isDark)
+                                                }
+                                            )
+                                    )
+                                }
+                            }
                             EditorToolbarIconButton(
                                 icon = Icons.Rounded.Title,
                                 contentDescription = "Tiêu đề mục",
@@ -906,20 +1032,23 @@ fun EventEditorScreen(
                                                     "Viết tiếp đoạn văn bên dưới ảnh..."
                                                 },
                                                 style = MaterialTheme.typography.bodyLarge.copy(
-                                                    fontFamily = LoraFontFamily,
-                                                    fontSize = 17.sp,
-                                                    lineHeight = 27.sp
+                                                    fontFamily = BeVietnamProFontFamily,
+                                                    fontSize = 16.5.sp,
+                                                    lineHeight = 26.sp
                                                 ),
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.54f)
                                             )
                                         },
                                         textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                            fontFamily = LoraFontFamily,
-                                            fontSize = 17.sp,
-                                            lineHeight = 27.sp,
+                                            fontFamily = BeVietnamProFontFamily,
+                                            fontSize = 16.5.sp,
+                                            lineHeight = 26.sp,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             textAlign = TextAlign.Start
                                         ),
+                                        visualTransformation = remember(isDark) {
+                                            buildEditorColorVisualTransformation(isDark)
+                                        },
                                         singleLine = false,
                                         minLines = if (isSingleEmptyCanvas) 9 else 2,
                                         maxLines = Int.MAX_VALUE,
@@ -1008,8 +1137,8 @@ fun EventEditorScreen(
                     }
                 }
 
-                // Visible Photo Upload Section (restored clearly like the previous version!)
-                AnimatedVisibility(visible = !isFocusMode) {
+                // Attachment Strip (only shown once photos are added via toolbar button)
+                AnimatedVisibility(visible = !isFocusMode && uiState.attachments.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1020,49 +1149,19 @@ fun EventEditorScreen(
                             thickness = 0.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(top = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "${stringResource(R.string.editor_field_photos)} (${uiState.attachments.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (!isPreviewMode) {
                                 Text(
-                                    text = if (uiState.attachments.isEmpty()) {
-                                        stringResource(R.string.editor_field_photos)
-                                    } else {
-                                        "${stringResource(R.string.editor_field_photos)} (${uiState.attachments.size})"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Medium
+                                    text = "Chạm \"Chèn giữa bài\" để đặt ảnh trực tiếp vào vị trí con trỏ",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                                 )
-                                if (uiState.attachments.isNotEmpty() && !isPreviewMode) {
-                                    Text(
-                                        text = "Chạm \"Chèn giữa bài\" để đặt ảnh trực tiếp vào vị trí con trỏ",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                    )
-                                }
-                            }
-
-                            OutlinedButton(
-                                onClick = { launchPhotoPicker() },
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("editor_add_photo_button_inline")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AddPhotoAlternate,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.editor_add_photos))
                             }
                         }
 
@@ -1944,4 +2043,45 @@ private fun EditorCreateCategoryDialog(
             }
         }
     )
+}
+
+private val editorColorSpanRegex = Regex("\\[mau:([a-zA-Z]+)](.*?)\\[/mau]", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+
+private fun buildEditorColorVisualTransformation(isDark: Boolean): VisualTransformation {
+    val mutedTagColor = if (isDark) Color(0x66BFC7D5) else Color(0x666B7280)
+    return VisualTransformation { text ->
+        val raw = text.text
+        val styled = buildAnnotatedString {
+            append(raw)
+            editorColorSpanRegex.findAll(raw).forEach { match ->
+                val colorKey = match.groupValues[1]
+                val openTagLen = "[mau:$colorKey]".length
+                val closeTagLen = "[/mau]".length
+                val fullStart = match.range.first
+                val fullEnd = match.range.last + 1
+                val innerStart = fullStart + openTagLen
+                val innerEnd = fullEnd - closeTagLen
+                val richColor = RichTextColor.fromKey(colorKey)
+
+                addStyle(
+                    style = SpanStyle(color = mutedTagColor, fontSize = 11.sp),
+                    start = fullStart,
+                    end = innerStart
+                )
+                if (richColor != null && innerEnd > innerStart) {
+                    addStyle(
+                        style = SpanStyle(color = richColor.colorFor(isDark)),
+                        start = innerStart,
+                        end = innerEnd
+                    )
+                }
+                addStyle(
+                    style = SpanStyle(color = mutedTagColor, fontSize = 11.sp),
+                    start = innerEnd,
+                    end = fullEnd
+                )
+            }
+        }
+        TransformedText(styled, OffsetMapping.Identity)
+    }
 }

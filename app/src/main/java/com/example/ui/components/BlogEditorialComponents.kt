@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -77,6 +78,7 @@ fun EditorialRichArticleBody(
 ) {
     val blocks = remember(rawText) { MementoRichText.parseBlocks(rawText) }
     if (blocks.isEmpty()) return
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val bodyFontFamily = when (fontStyle) {
         ReaderFontStyle.MODERN -> BeVietnamProFontFamily
@@ -113,7 +115,7 @@ fun EditorialRichArticleBody(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = MementoRichText.parseInlineAnnotatedString(block.text),
+                            text = MementoRichText.parseInlineAnnotatedString(block.text, isDark = isDark),
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontFamily = LoraFontFamily,
                                 fontSize = headingSp,
@@ -151,7 +153,7 @@ fun EditorialRichArticleBody(
                                     .background(MaterialTheme.colorScheme.primary)
                             )
                             Text(
-                                text = MementoRichText.parseInlineAnnotatedString(block.text),
+                                text = MementoRichText.parseInlineAnnotatedString(block.text, isDark = isDark),
                                 style = baseBodyStyle.copy(
                                     fontFamily = LoraFontFamily,
                                     fontStyle = FontStyle.Italic
@@ -182,7 +184,7 @@ fun EditorialRichArticleBody(
                                 .background(MaterialTheme.colorScheme.primary)
                         )
                         Text(
-                            text = MementoRichText.parseInlineAnnotatedString(block.text),
+                            text = MementoRichText.parseInlineAnnotatedString(block.text, isDark = isDark),
                             style = baseBodyStyle,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Justify,
@@ -246,8 +248,8 @@ fun EditorialRichArticleBody(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         subParagraphs.forEach { paraLine ->
-                            val parsedLine = remember(paraLine) {
-                                MementoRichText.parseInlineAnnotatedString(paraLine)
+                            val parsedLine = remember(paraLine, isDark) {
+                                MementoRichText.parseInlineAnnotatedString(paraLine, isDark = isDark)
                             }
                             Text(
                                 text = parsedLine,

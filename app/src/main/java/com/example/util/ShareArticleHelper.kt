@@ -20,7 +20,10 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
 import android.text.style.LeadingMarginSpan
+import android.text.style.StyleSpan
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
@@ -277,10 +280,13 @@ object ShareArticleHelper {
         quoteBgColor: Int
     ): File {
         val loraBase = runCatching { ResourcesCompat.getFont(context, R.font.lora) }.getOrNull() ?: Typeface.SERIF
-        val loraBold = Typeface.create(loraBase, Typeface.BOLD)
-        val loraItalic = Typeface.create(loraBase, Typeface.ITALIC)
+        val loraBold = runCatching { ResourcesCompat.getFont(context, R.font.lora_bold) }.getOrNull() ?: Typeface.create(loraBase, Typeface.BOLD)
+        val loraItalic = runCatching { ResourcesCompat.getFont(context, R.font.lora_italic) }.getOrNull() ?: Typeface.create(loraBase, Typeface.ITALIC)
         val sansBase = runCatching { ResourcesCompat.getFont(context, R.font.be_vietnam_pro) }.getOrNull() ?: Typeface.SANS_SERIF
-        val sansSemi = Typeface.create(sansBase, Typeface.BOLD)
+        val sansSemi = runCatching { ResourcesCompat.getFont(context, R.font.be_vietnam_pro_bold) }.getOrNull() ?: Typeface.create(sansBase, Typeface.BOLD)
+        val isDarkBg = (0.299 * android.graphics.Color.red(backgroundColor) +
+            0.587 * android.graphics.Color.green(backgroundColor) +
+            0.114 * android.graphics.Color.blue(backgroundColor)) < 128.0
 
         val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = sansSemi
@@ -363,14 +369,14 @@ object ShareArticleHelper {
             when (block) {
                 is RichTextBlock.Heading -> {
                     addOp(DrawOp.SpacerOp(16))
-                    val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
-                    val layout = buildStaticLayout(text, headingPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
+                    val spanned = buildStyledSpannable(block.text.trim(), isDarkBg, firstLineIndentPx = 0)
+                    val layout = buildStaticLayout(spanned, headingPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
                     addOp(DrawOp.LayoutOp(layout, HORIZONTAL_PADDING.toFloat(), height = layout.height + 14))
                 }
                 is RichTextBlock.Quote -> {
-                    val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                    val spanned = buildStyledSpannable(block.text.trim(), isDarkBg, firstLineIndentPx = 0)
                     val quoteWidth = CONTENT_WIDTH - 56
-                    val layout = buildStaticLayout(text, quotePaint, quoteWidth, Layout.Alignment.ALIGN_NORMAL, justify = false)
+                    val layout = buildStaticLayout(spanned, quotePaint, quoteWidth, Layout.Alignment.ALIGN_NORMAL, justify = false)
                     val padV = 22
                     addOp(
                         DrawOp.LayoutOp(
@@ -385,8 +391,8 @@ object ShareArticleHelper {
                     )
                 }
                 is RichTextBlock.Bullet -> {
-                    val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
-                    val layout = buildStaticLayout(text, bodyPaint, CONTENT_WIDTH - 40, Layout.Alignment.ALIGN_NORMAL, justify = true)
+                    val spanned = buildStyledSpannable(block.text.trim(), isDarkBg, firstLineIndentPx = 0)
+                    val layout = buildStaticLayout(spanned, bodyPaint, CONTENT_WIDTH - 40, Layout.Alignment.ALIGN_NORMAL, justify = true)
                     addOp(
                         DrawOp.LayoutOp(
                             layout = layout,
@@ -415,17 +421,10 @@ object ShareArticleHelper {
                 }
                 is RichTextBlock.Paragraph -> {
                     val subLines = block.text.split('\n')
-                        .map { MementoRichText.parseInlineAnnotatedString(it).text.trim() }
+                        .map { it.trim() }
                         .filter { it.isNotEmpty() }
                     subLines.forEach { para ->
-                        val spanned = SpannableStringBuilder(para).apply {
-                            setSpan(
-                                LeadingMarginSpan.Standard(FIRST_LINE_INDENT_PX, 0),
-                                0,
-                                length,
-                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                            )
-                        }
+                        val spanned = buildStyledSpannable(para, isDarkBg, firstLineIndentPx = FIRST_LINE_INDENT_PX)
                         val layout = buildStaticLayout(spanned, bodyPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = true)
                         addOp(DrawOp.LayoutOp(layout, HORIZONTAL_PADDING.toFloat(), height = layout.height + 18))
                     }
@@ -587,6 +586,60 @@ object ShareArticleHelper {
         } else {
             decoded
         }
+    }
+
+    private fun buildStyledSpannable(
+        rawText: String,
+        isDarkBg: Boolean,
+        firstLineIndentPx: Int
+    ): SpannableStringBuilder {
+        val annotated = MementoRichText.parseInlineAnnotatedString(rawText, isDark = isDarkBg)
+        val spanned = SpannableStringBuilder(annotated.text)
+        annotated.spanStyles.forEach { range ->
+            val start = range.start.coerceIn(0, spanned.length)
+            val end = range.end.coerceIn(start, spanned.length)
+            if (end <= start) return@forEach
+            val style = range.item
+            if (style.color != androidx.compose.ui.graphics.Color.Unspecified) {
+                spanned.setSpan(
+                    ForegroundColorSpan(style.color.toArgb()),
+                    start,
+                    end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            val isBold = (style.fontWeight?.weight ?: 400) >= 600
+            val isItalic = style.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic
+            when {
+                isBold && isItalic -> spanned.setSpan(
+                    StyleSpan(Typeface.BOLD_ITALIC),
+                    start,
+                    end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                isBold -> spanned.setSpan(
+                    StyleSpan(Typeface.BOLD),
+                    start,
+                    end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+                isItalic -> spanned.setSpan(
+                    StyleSpan(Typeface.ITALIC),
+                    start,
+                    end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+        }
+        if (firstLineIndentPx > 0 && spanned.isNotEmpty()) {
+            spanned.setSpan(
+                LeadingMarginSpan.Standard(firstLineIndentPx, 0),
+                0,
+                spanned.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
+        return spanned
     }
 
     private fun buildStaticLayout(

@@ -4,22 +4,26 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
 val LoraFontFamily = FontFamily(
-    Font(R.font.lora, FontWeight.Normal),
-    Font(R.font.lora, FontWeight.Medium),
-    Font(R.font.lora, FontWeight.SemiBold),
-    Font(R.font.lora, FontWeight.Bold)
+    Font(R.font.lora, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.lora_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.lora_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.lora_semibold, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.lora_bold, FontWeight.Bold, FontStyle.Normal),
+    Font(R.font.lora_bold_italic, FontWeight.Bold, FontStyle.Italic)
 )
 
 val BeVietnamProFontFamily = FontFamily(
-    Font(R.font.be_vietnam_pro, FontWeight.Normal),
-    Font(R.font.be_vietnam_pro, FontWeight.Medium),
-    Font(R.font.be_vietnam_pro, FontWeight.SemiBold),
-    Font(R.font.be_vietnam_pro, FontWeight.Bold)
+    Font(R.font.be_vietnam_pro, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.be_vietnam_pro_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.be_vietnam_pro_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.be_vietnam_pro_semibold, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.be_vietnam_pro_bold, FontWeight.Bold, FontStyle.Normal)
 )
 
 val MementoTypography = Typography(
@@ -28,7 +32,7 @@ val MementoTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 34.sp,
         lineHeight = 42.sp,
-        letterSpacing = (-0.4).sp
+        letterSpacing = (-0.3).sp
     ),
     displaySmall = TextStyle(
         fontFamily = LoraFontFamily,
@@ -63,35 +67,35 @@ val MementoTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.05.sp
     ),
     titleSmall = TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
+        letterSpacing = 0.05.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 25.sp,
-        letterSpacing = 0.15.sp
+        letterSpacing = 0.1.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 21.sp,
-        letterSpacing = 0.15.sp
+        letterSpacing = 0.1.sp
     ),
     bodySmall = TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
     labelLarge = TextStyle(
         fontFamily = BeVietnamProFontFamily,
@@ -105,13 +109,13 @@ val MementoTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
         fontFamily = BeVietnamProFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.2.sp
     )
 )

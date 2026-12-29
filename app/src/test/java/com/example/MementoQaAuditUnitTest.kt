@@ -424,4 +424,32 @@ class MementoQaAuditUnitTest {
         assertTrue(text.contains("[Ảnh 1: Buổi chiều]"))
         assertTrue(text.contains("───── ✦ ─────"))
     }
+
+    @Test
+    fun test9_richTextColor_parsesStylesAndStripsPlainPreview() {
+        val raw = "Hôm nay [mau:red]**rất vui**[/mau] và bình yên."
+        val parsed = com.example.util.MementoRichText.parseInlineAnnotatedString(raw, isDark = false)
+        assertEquals("Hôm nay rất vui và bình yên.", parsed.text)
+        assertTrue(parsed.spanStyles.any { it.item.color == com.example.util.RichTextColor.CRIMSON.colorFor(false) })
+        assertTrue(parsed.spanStyles.any { it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold })
+
+        val plain = com.example.util.MementoRichText.toPlainPreviewText(raw)
+        assertEquals("Hôm nay rất vui và bình yên.", plain)
+
+        val initial = androidx.compose.ui.text.input.TextFieldValue(
+            text = "Chữ nổi bật",
+            selection = androidx.compose.ui.text.TextRange(4, 11)
+        )
+        val colored = com.example.util.MementoRichText.applyTextColor(initial, com.example.util.RichTextColor.BLUE)
+        assertEquals("Chữ [mau:blue]nổi bật[/mau]", colored.text)
+
+        val cleared = com.example.util.MementoRichText.applyTextColor(
+            androidx.compose.ui.text.input.TextFieldValue(
+                text = colored.text,
+                selection = androidx.compose.ui.text.TextRange(0, colored.text.length)
+            ),
+            com.example.util.RichTextColor.DEFAULT
+        )
+        assertEquals("Chữ nổi bật", cleared.text)
+    }
 }

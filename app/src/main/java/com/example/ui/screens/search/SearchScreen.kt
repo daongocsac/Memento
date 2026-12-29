@@ -1,6 +1,7 @@
 package com.example.ui.screens.search
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,8 +36,6 @@ import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -79,7 +78,6 @@ import com.example.util.ContentMatchSnippet
 import com.example.util.SearchScope
 import com.example.util.VietnameseDateTimeUtils
 import com.example.util.VietnameseSearchMatcher
-import java.text.Normalizer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,7 +89,9 @@ fun SearchScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val filter = uiState.filter
     var showDateRangePicker by remember { mutableStateOf(false) }
-    var showOtherCategoriesMenu by remember { mutableStateOf(false) }
+    var showScopeMenu by remember { mutableStateOf(false) }
+    var showDateMenu by remember { mutableStateOf(false) }
+    var showCategoryMenu by remember { mutableStateOf(false) }
     var queryField by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(filter.query))
     }
@@ -106,20 +106,19 @@ fun SearchScreen(
         }
     }
 
-    val workCategory = remember(uiState.categories) {
-        uiState.categories.firstOrNull { normalizeCategoryKey(it.name) == "cong viec" }
+    val selectedCategory = remember(uiState.categories, filter.selectedCategoryId) {
+        uiState.categories.firstOrNull { it.id == filter.selectedCategoryId }
     }
-    val familyCategory = remember(uiState.categories) {
-        uiState.categories.firstOrNull { normalizeCategoryKey(it.name) == "gia dinh" }
-    }
-    val pinnedCategoryIds = remember(workCategory, familyCategory) {
-        setOfNotNull(workCategory?.id, familyCategory?.id)
-    }
-    val otherCategories = remember(uiState.categories, pinnedCategoryIds) {
-        uiState.categories.filter { it.id !in pinnedCategoryIds }
-    }
-    val selectedOtherCategory = remember(otherCategories, filter.selectedCategoryId) {
-        otherCategories.firstOrNull { it.id == filter.selectedCategoryId }
+    val dateDropdownLabel = remember(filter.dateRangePreset, filter.customStartDate, filter.customEndDate) {
+        if (filter.dateRangePreset == DateRangePreset.CUSTOM && filter.customStartDate != null) {
+            val startStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(filter.customStartDate)
+            val endStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(
+                filter.customEndDate ?: filter.customStartDate
+            )
+            if (startStr == endStr) startStr.substringBeforeLast('/') else "${startStr.substringBeforeLast('/')}–${endStr.substringBeforeLast('/')}"
+        } else {
+            filter.dateRangePreset.labelVi
+        }
     }
 
     Scaffold(
@@ -220,6 +219,196 @@ fun SearchScreen(
                         .fillMaxWidth()
                         .testTag("search_query_input")
                 )
+
+                // Modern Single-Row Dropdown Filters
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 1. Scope Dropdown (Default: Tất cả)
+                    Box(modifier = Modifier.weight(1f)) {
+                        SearchDropdownField(
+                            label = "Phạm vi",
+                            value = filter.scope.labelVi,
+                            active = filter.scope != SearchScope.ALL,
+                            onClick = { showScopeMenu = true },
+                            testTag = "search_scope_dropdown"
+                        )
+                        DropdownMenu(
+                            expanded = showScopeMenu,
+                            onDismissRequest = { showScopeMenu = false }
+                        ) {
+                            SearchScope.entries.forEach { scope ->
+                                val selected = filter.scope == scope
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = scope.labelVi,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = if (selected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        viewModel.onScopeSelected(scope)
+                                        showScopeMenu = false
+                                    },
+                                    modifier = Modifier.testTag("search_scope_${scope.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
+                    // 2. Date Range Dropdown (Default: Mọi thời gian)
+                    Box(modifier = Modifier.weight(1.18f)) {
+                        SearchDropdownField(
+                            label = "Thời gian",
+                            value = dateDropdownLabel,
+                            active = filter.dateRangePreset != DateRangePreset.ALL,
+                            onClick = { showDateMenu = true },
+                            testTag = "search_date_dropdown"
+                        )
+                        DropdownMenu(
+                            expanded = showDateMenu,
+                            onDismissRequest = { showDateMenu = false }
+                        ) {
+                            DateRangePreset.entries.forEach { preset ->
+                                val selected = filter.dateRangePreset == preset
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (preset == DateRangePreset.CUSTOM) "Tùy chọn..." else preset.labelVi,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    leadingIcon = if (preset == DateRangePreset.CUSTOM) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CalendarMonth,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    trailingIcon = if (selected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        showDateMenu = false
+                                        if (preset == DateRangePreset.CUSTOM) {
+                                            showDateRangePicker = true
+                                        } else {
+                                            viewModel.onDatePresetSelected(preset)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("search_date_${preset.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Category Dropdown (Default: Tất cả)
+                    Box(modifier = Modifier.weight(1f)) {
+                        SearchDropdownField(
+                            label = "Danh mục",
+                            value = selectedCategory?.name ?: "Tất cả",
+                            active = selectedCategory != null,
+                            onClick = { showCategoryMenu = true },
+                            testTag = "search_cat_dropdown"
+                        )
+                        DropdownMenu(
+                            expanded = showCategoryMenu,
+                            onDismissRequest = { showCategoryMenu = false }
+                        ) {
+                            val isAllSelected = filter.selectedCategoryId == null
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Tất cả",
+                                        fontWeight = if (isAllSelected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                },
+                                trailingIcon = if (isAllSelected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    viewModel.onCategorySelected(null)
+                                    showCategoryMenu = false
+                                },
+                                modifier = Modifier.testTag("search_cat_all")
+                            )
+                            uiState.categories.forEach { cat ->
+                                val isSelected = filter.selectedCategoryId == cat.id
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = cat.name,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = CategoryIconMapper.iconFor(cat.icon),
+                                            contentDescription = null,
+                                            tint = Color(cat.color),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onClick = {
+                                        viewModel.onCategorySelected(cat.id)
+                                        showCategoryMenu = false
+                                    },
+                                    modifier = Modifier.testTag("search_cat_option_${cat.id}")
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             LazyColumn(
@@ -236,214 +425,6 @@ fun SearchScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Compact Filter Panel
-                item(key = "compact_filters", contentType = "filter_section") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            // Row 1: Search Scope
-                            CompactFilterRow(label = "Phạm vi") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    items(SearchScope.entries, key = { it.name }) { scope ->
-                                        FilterChip(
-                                            selected = filter.scope == scope,
-                                            onClick = { viewModel.onScopeSelected(scope) },
-                                            label = { Text(scope.labelVi, maxLines = 1) },
-                                            modifier = Modifier.testTag("search_scope_${scope.name.lowercase()}")
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-
-                            // Row 2: Date Range (ONLY 3 options: Mọi thời gian, Tháng này, Tùy chọn)
-                            CompactFilterRow(label = "Thời gian") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    items(DateRangePreset.entries, key = { it.name }) { preset ->
-                                        val label = if (
-                                            preset == DateRangePreset.CUSTOM &&
-                                            filter.dateRangePreset == DateRangePreset.CUSTOM &&
-                                            filter.customStartDate != null
-                                        ) {
-                                            val startStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(filter.customStartDate)
-                                            val endStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(
-                                                filter.customEndDate ?: filter.customStartDate
-                                            )
-                                            if (startStr == endStr) startStr else "$startStr – $endStr"
-                                        } else {
-                                            preset.labelVi
-                                        }
-
-                                        FilterChip(
-                                            selected = filter.dateRangePreset == preset,
-                                            onClick = {
-                                                if (preset == DateRangePreset.CUSTOM) {
-                                                    showDateRangePicker = true
-                                                } else {
-                                                    viewModel.onDatePresetSelected(preset)
-                                                }
-                                            },
-                                            leadingIcon = if (preset == DateRangePreset.CUSTOM) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.CalendarMonth,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            } else {
-                                                null
-                                            },
-                                            label = { Text(label, maxLines = 1) },
-                                            modifier = Modifier.testTag("search_date_${preset.name.lowercase()}")
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-
-                            // Row 3: Category (Tất cả, Công việc, Gia đình, Khác ▾)
-                            CompactFilterRow(label = "Danh mục") {
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    item(key = "cat_all") {
-                                        FilterChip(
-                                            selected = filter.selectedCategoryId == null,
-                                            onClick = { viewModel.onCategorySelected(null) },
-                                            label = { Text("Tất cả", maxLines = 1) },
-                                            modifier = Modifier.testTag("search_cat_all")
-                                        )
-                                    }
-                                    if (workCategory != null) {
-                                        item(key = "cat_work_${workCategory.id}") {
-                                            FilterChip(
-                                                selected = filter.selectedCategoryId == workCategory.id,
-                                                onClick = {
-                                                    viewModel.onCategorySelected(
-                                                        if (filter.selectedCategoryId == workCategory.id) null else workCategory.id
-                                                    )
-                                                },
-                                                label = { Text(workCategory.name, maxLines = 1) },
-                                                modifier = Modifier.testTag("search_cat_work")
-                                            )
-                                        }
-                                    }
-                                    if (familyCategory != null) {
-                                        item(key = "cat_family_${familyCategory.id}") {
-                                            FilterChip(
-                                                selected = filter.selectedCategoryId == familyCategory.id,
-                                                onClick = {
-                                                    viewModel.onCategorySelected(
-                                                        if (filter.selectedCategoryId == familyCategory.id) null else familyCategory.id
-                                                    )
-                                                },
-                                                label = { Text(familyCategory.name, maxLines = 1) },
-                                                modifier = Modifier.testTag("search_cat_family")
-                                            )
-                                        }
-                                    }
-                                    if (otherCategories.isNotEmpty()) {
-                                        item(key = "cat_other_dropdown") {
-                                            Box {
-                                                FilterChip(
-                                                    selected = selectedOtherCategory != null,
-                                                    onClick = { showOtherCategoriesMenu = true },
-                                                    leadingIcon = selectedOtherCategory?.let { cat ->
-                                                        {
-                                                            Icon(
-                                                                imageVector = CategoryIconMapper.iconFor(cat.icon),
-                                                                contentDescription = null,
-                                                                tint = Color(cat.color),
-                                                                modifier = Modifier.size(16.dp)
-                                                            )
-                                                        }
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            text = selectedOtherCategory?.name ?: "Khác",
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    },
-                                                    trailingIcon = {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.ArrowDropDown,
-                                                            contentDescription = "Chọn danh mục khác",
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    },
-                                                    modifier = Modifier.testTag("search_cat_other_dropdown")
-                                                )
-                                                DropdownMenu(
-                                                    expanded = showOtherCategoriesMenu,
-                                                    onDismissRequest = { showOtherCategoriesMenu = false }
-                                                ) {
-                                                    otherCategories.forEach { cat ->
-                                                        val isSelected = filter.selectedCategoryId == cat.id
-                                                        DropdownMenuItem(
-                                                            text = {
-                                                                Text(
-                                                                    text = cat.name,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
-                                                                )
-                                                            },
-                                                            leadingIcon = {
-                                                                Icon(
-                                                                    imageVector = CategoryIconMapper.iconFor(cat.icon),
-                                                                    contentDescription = null,
-                                                                    tint = Color(cat.color),
-                                                                    modifier = Modifier.size(18.dp)
-                                                                )
-                                                            },
-                                                            trailingIcon = if (isSelected) {
-                                                                {
-                                                                    Icon(
-                                                                        imageVector = Icons.Rounded.Check,
-                                                                        contentDescription = null,
-                                                                        tint = MaterialTheme.colorScheme.primary,
-                                                                        modifier = Modifier.size(18.dp)
-                                                                    )
-                                                                }
-                                                            } else {
-                                                                null
-                                                            },
-                                                            onClick = {
-                                                                viewModel.onCategorySelected(cat.id)
-                                                                showOtherCategoriesMenu = false
-                                                            },
-                                                            modifier = Modifier.testTag("search_cat_option_${cat.id}")
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // Result Count & Page Header
                 item(key = "results_count", contentType = "results_count") {
                     Row(
@@ -497,7 +478,7 @@ fun SearchScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Hãy thử từ khóa khác hoặc điều chỉnh thời gian, danh mục.",
+                                    text = "Hãy thử từ khóa khác hoặc điều chỉnh bộ lọc ở trên.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -648,34 +629,83 @@ fun SearchScreen(
 }
 
 @Composable
-private fun CompactFilterRow(
+private fun SearchDropdownField(
     label: String,
-    content: @Composable () -> Unit
+    value: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    testTag: String
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.widthIn(min = 60.dp)
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = shape,
+        color = if (active) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            width = if (active) 1.dp else 0.75.dp,
+            color = if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
         )
-        Box(modifier = Modifier.weight(1f)) {
-            content()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (active) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (active) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ArrowDropDown,
+                contentDescription = "Chọn $label",
+                tint = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
-}
-
-private fun normalizeCategoryKey(raw: String): String {
-    val trimmed = raw.trim().lowercase().replace('đ', 'd')
-    return Normalizer.normalize(trimmed, Normalizer.Form.NFD)
-        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-        .replace(Regex("\\s+"), " ")
 }
 
 private fun buildHighlightedAnnotatedString(

@@ -1,5 +1,6 @@
 package com.example.util
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -9,6 +10,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import java.text.Normalizer
 import kotlin.math.ceil
+
+enum class RichTextColor(
+    val key: String,
+    val labelVi: String,
+    val lightArgb: Long,
+    val darkArgb: Long
+) {
+    DEFAULT("ink", "Mặc định", 0xFF1F2937, 0xFFE5E7EB),
+    CRIMSON("red", "Đỏ trầm", 0xFFB3261E, 0xFFFF897D),
+    BLUE("blue", "Xanh dương", 0xFF155E95, 0xFF8CC8FF),
+    GREEN("green", "Xanh lá", 0xFF1F6E43, 0xFF80D9A3),
+    AMBER("amber", "Hổ phách", 0xFF9A5B00, 0xFFFFC978),
+    PURPLE("purple", "Tím mận", 0xFF6B3FA0, 0xFFD0B2FF),
+    GRAY("gray", "Xám ghi", 0xFF5F6368, 0xFFBDC1C6);
+
+    fun colorFor(isDark: Boolean): Color = Color(if (isDark) darkArgb else lightArgb)
+
+    companion object {
+        fun fromKey(rawKey: String?): RichTextColor? {
+            if (rawKey.isNullOrBlank()) return null
+            val key = rawKey.trim().lowercase()
+            return entries.firstOrNull { it != DEFAULT && it.key == key }
+        }
+    }
+}
 
 sealed class RichTextBlock {
     data class Heading(val level: Int, val text: String) : RichTextBlock()
@@ -32,6 +58,8 @@ data class WordCountStats(
 
 object MementoRichText {
     private val whitespaceRegex = Regex("\\s+")
+    private val colorOpenTagRegex = Regex("^\\[mau:([a-zA-Z]+)]")
+    private const val COLOR_CLOSE_TAG = "[/mau]"
 
     fun parseBlocks(rawText: String): List<RichTextBlock> {
         if (rawText.isBlank()) return emptyList()
@@ -135,18 +163,42 @@ object MementoRichText {
         return blocks
     }
 
-    fun parseInlineAnnotatedString(rawText: String): AnnotatedString {
+    fun parseInlineAnnotatedString(rawText: String, isDark: Boolean = false): AnnotatedString {
         if (rawText.isEmpty()) return AnnotatedString("")
         val text = Normalizer.normalize(rawText, Normalizer.Form.NFC)
         return buildAnnotatedString {
             var i = 0
             while (i < text.length) {
+                if (text.startsWith("[mau:", startIndex = i)) {
+                    val match = colorOpenTagRegex.find(text.substring(i))
+                    if (match != null) {
+                        val openTag = match.value
+                        val colorKey = match.groupValues[1]
+                        val richColor = RichTextColor.fromKey(colorKey)
+                        val innerStart = i + openTag.length
+                        val closeIdx = text.indexOf(COLOR_CLOSE_TAG, startIndex = innerStart, ignoreCase = true)
+                        if (closeIdx >= innerStart) {
+                            val inner = text.substring(innerStart, closeIdx)
+                            val spanStart = length
+                            append(parseInlineAnnotatedString(inner, isDark = isDark))
+                            if (richColor != null && length > spanStart) {
+                                addStyle(
+                                    style = SpanStyle(color = richColor.colorFor(isDark)),
+                                    start = spanStart,
+                                    end = length
+                                )
+                            }
+                            i = closeIdx + COLOR_CLOSE_TAG.length
+                            continue
+                        }
+                    }
+                }
                 if (i + 1 < text.length && text[i] == '*' && text[i + 1] == '*') {
                     val closeIdx = text.indexOf("**", startIndex = i + 2)
                     if (closeIdx > i + 2) {
                         val inner = text.substring(i + 2, closeIdx)
                         val startPos = length
-                        append(parseInlineItalicOnly(inner))
+                        append(parseInlineAnnotatedString(inner, isDark = isDark))
                         addStyle(
                             style = SpanStyle(fontWeight = FontWeight.Bold),
                             start = startPos,
@@ -161,7 +213,7 @@ object MementoRichText {
                     if (closeIdx > i + 1) {
                         val inner = text.substring(i + 1, closeIdx)
                         val startPos = length
-                        append(inner)
+                        append(parseInlineAnnotatedString(inner, isDark = isDark))
                         addStyle(
                             style = SpanStyle(fontStyle = FontStyle.Italic),
                             start = startPos,
@@ -177,28 +229,41 @@ object MementoRichText {
         }
     }
 
-    private fun parseInlineItalicOnly(inner: String): AnnotatedString {
-        return buildAnnotatedString {
-            var i = 0
-            while (i < inner.length) {
-                if (inner[i] == '*') {
-                    val closeIdx = findClosingSingleAsterisk(inner, startIndex = i + 1)
-                    if (closeIdx > i + 1) {
-                        val startPos = length
-                        append(inner.substring(i + 1, closeIdx))
-                        addStyle(
-                            style = SpanStyle(fontStyle = FontStyle.Italic),
-                            start = startPos,
-                            end = length
-                        )
-                        i = closeIdx + 1
-                        continue
-                    }
-                }
-                append(inner[i])
-                i++
-            }
+    fun applyTextColor(value: TextFieldValue, richColor: RichTextColor): TextFieldValue {
+        val text = value.text
+        val selStart = minOf(value.selection.start, value.selection.end).coerceIn(0, text.length)
+        val selEnd = maxOf(value.selection.start, value.selection.end).coerceIn(0, text.length)
+        val stripRegex = Regex("\\[mau:[a-zA-Z]+]|\\[/mau]", RegexOption.IGNORE_CASE)
+
+        if (richColor == RichTextColor.DEFAULT) {
+            if (selStart == selEnd) return value
+            val selected = text.substring(selStart, selEnd)
+            val cleaned = stripRegex.replace(selected, "")
+            val newText = text.substring(0, selStart) + cleaned + text.substring(selEnd)
+            return TextFieldValue(
+                text = newText,
+                selection = TextRange(selStart, selStart + cleaned.length)
+            )
         }
+
+        val openTag = "[mau:${richColor.key}]"
+        if (selStart == selEnd) {
+            val inserted = "$openTag$COLOR_CLOSE_TAG"
+            val newText = text.substring(0, selStart) + inserted + text.substring(selEnd)
+            return TextFieldValue(
+                text = newText,
+                selection = TextRange(selStart + openTag.length)
+            )
+        }
+
+        val selected = text.substring(selStart, selEnd)
+        val cleanedSelected = stripRegex.replace(selected, "")
+        val wrapped = "$openTag$cleanedSelected$COLOR_CLOSE_TAG"
+        val newText = text.substring(0, selStart) + wrapped + text.substring(selEnd)
+        return TextFieldValue(
+            text = newText,
+            selection = TextRange(selStart + openTag.length, selStart + openTag.length + cleanedSelected.length)
+        )
     }
 
     private fun findClosingSingleAsterisk(text: String, startIndex: Int): Int {
