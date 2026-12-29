@@ -454,44 +454,63 @@ class MementoQaAuditUnitTest {
     }
 
     @Test
-    fun test10_shareArticleHelper_carouselPaginationAndCaption() {
-        // Multi-page split with leading/trailing spacers trimmed cleanly
-        val heights = listOf(20, 400, 30, 500, 20, 600, 40, 300, 25)
-        val isSpacer = listOf(true, false, true, false, true, false, true, false, true)
-        val pages = com.example.util.ShareArticleHelper.paginateDrawOpHeights(
-            heights = heights,
-            isSpacer = isSpacer,
-            firstPageMaxHeight = 500,
-            nextPageMaxHeight = 1000
+    fun test10_magazineLayoutPlanner_composesSmartEditorialPagesAndCaption() {
+        // 1. Promotes first attached photo to cover when no inline photos exist
+        val nonInlineTokens = listOf(
+            com.example.util.MagazineToken.Paragraph("Buổi sáng yên bình trên đồi thông Đà Lạt đầy sương mù và tiếng chim hót."),
+            com.example.util.MagazineToken.Photo("/tmp/a.jpg", "Sương sớm", 1.5f),
+            com.example.util.MagazineToken.Photo("/tmp/b.jpg", "Rừng thông", 0.8f),
+            com.example.util.MagazineToken.Photo("/tmp/c.jpg", "Góc quán", 0.8f)
         )
-        assertEquals(3, pages.size)
-        // Page 1 skips leading spacer (0) and trailing spacer (2)
-        assertEquals(1..1, pages[0])
-        // Page 2 skips leading spacer (2) -> item 3 (500) + spacer 4 (20) = 520 <= 1000; item 5 (600) moves to page 3
-        assertEquals(3..3, pages[1])
-        // Page 3 gets item 5 (600) + spacer 6 (40) + item 7 (300) = 940 <= 1000; trailing spacer (8) dropped
-        assertEquals(5..7, pages[2])
-
-        // Respects MAX_CAROUSEL_PAGES cap
-        val capped = com.example.util.ShareArticleHelper.paginateDrawOpHeights(
-            heights = List(25) { 800 },
-            isSpacer = List(25) { false },
-            firstPageMaxHeight = 800,
-            nextPageMaxHeight = 800
+        val nonInlinePages = com.example.util.MagazineLayoutPlanner.planPages(
+            inputTokens = nonInlineTokens,
+            promoteFirstPhotoToCover = true
         )
-        assertEquals(com.example.util.ShareArticleHelper.MAX_CAROUSEL_PAGES, capped.size)
+        assertEquals(com.example.util.MagazinePageTemplate.COVER_WITH_HERO, nonInlinePages.first().template)
+        assertEquals("/tmp/a.jpg", nonInlinePages.first().photos.single().path)
+        assertTrue(nonInlinePages.any { it.template == com.example.util.MagazinePageTemplate.PHOTO_DIPTYCH })
+        assertTrue(nonInlinePages.last().isClosingPage)
 
-        // All-spacer or empty returns empty list
-        assertTrue(
-            com.example.util.ShareArticleHelper.paginateDrawOpHeights(
-                heights = listOf(10, 20),
-                isSpacer = listOf(true, true),
-                firstPageMaxHeight = 500,
-                nextPageMaxHeight = 500
-            ).isEmpty()
+        // 2. Three consecutive inline photos on an interior page are paired into a single PHOTO_GRID_3 page
+        val gridTokens = listOf(
+            com.example.util.MagazineToken.Photo("/tmp/cover.jpg", "Ảnh bìa", 1.5f),
+            com.example.util.MagazineToken.Paragraph("Một chuyến đi ngắn nhưng rất nhiều khung hình đẹp."),
+            com.example.util.MagazineToken.Photo("/tmp/1.jpg", "Cổng trời", 1.5f),
+            com.example.util.MagazineToken.Photo("/tmp/2.jpg", "Cà phê", 0.75f),
+            com.example.util.MagazineToken.Photo("/tmp/3.jpg", "Hoàng hôn", 0.75f)
         )
+        val gridPages = com.example.util.MagazineLayoutPlanner.planPages(gridTokens, promoteFirstPhotoToCover = false)
+        assertTrue(gridPages.any { it.template == com.example.util.MagazinePageTemplate.PHOTO_GRID_3 })
 
-        // Short caption contains clean title, time, and category without raw markdown tags
+        // 3. Portrait photo followed by moderate text becomes a balanced SPLIT spread
+        val splitTokens = listOf(
+            com.example.util.MagazineToken.Photo("/tmp/hero.jpg", "", 1.5f),
+            com.example.util.MagazineToken.Paragraph("Đoạn mở đầu ngắn gọn giới thiệu bối cảnh ngày hôm nay tại phố cổ."),
+            com.example.util.MagazineToken.Photo("/tmp/portrait.jpg", "Ánh nắng chiều", 0.75f),
+            com.example.util.MagazineToken.Paragraph(
+                "Buổi chiều tôi đi bộ dọc con phố nhỏ phủ đầy lá vàng. Mùi cà phê rang thoang thoảng từ góc quán quen khiến thời gian như chậm lại, mang đến cảm giác dễ chịu lạ thường sau một tuần làm việc nhiều áp lực."
+            )
+        )
+        val splitPages = com.example.util.MagazineLayoutPlanner.planPages(splitTokens, promoteFirstPhotoToCover = false)
+        assertEquals(com.example.util.MagazinePageTemplate.SPLIT_PHOTO_LEFT, splitPages[1].template)
+
+        // 4. Long pure-text article switches to crisp NEWSPAPER_TWO_COL layout
+        val longPara = "Hôm nay trời nắng nhẹ, tôi dành cả buổi chiều ngồi đọc sách bên hiên nhà và sắp xếp lại những kế hoạch nhỏ cho tháng mới. "
+        val proseTokens = listOf(
+            com.example.util.MagazineToken.Paragraph(longPara.repeat(7)),
+            com.example.util.MagazineToken.Paragraph(longPara.repeat(6))
+        )
+        val prosePages = com.example.util.MagazineLayoutPlanner.planPages(proseTokens, promoteFirstPhotoToCover = false)
+        assertEquals(com.example.util.MagazinePageTemplate.COVER_TYPOGRAPHY, prosePages.first().template)
+        assertTrue(prosePages.any { it.template == com.example.util.MagazinePageTemplate.NEWSPAPER_TWO_COL })
+
+        // 5. Sentence splitter never cuts inside [mau:...] color tags
+        val tagged = "Mở đầu rất dài với [mau:red]từ khóa màu đỏ quan trọng[/mau]. Phần sau bắt đầu bằng một câu hoàn chỉnh khác."
+        val (first, second) = com.example.util.MagazineLayoutPlanner.splitParagraphAtSentence(tagged, 65)
+        assertFalse(first.contains("[mau:red]") && !first.contains("[/mau]"))
+        assertTrue(second.isNotEmpty())
+
+        // 6. Short caption contains clean title, time, and category without raw markdown tags
         val item = com.example.data.local.EventWithCategory(
             event = com.example.data.local.EventEntity(
                 id = 7L,

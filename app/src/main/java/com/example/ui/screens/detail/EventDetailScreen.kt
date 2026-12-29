@@ -874,7 +874,7 @@ fun EventDetailScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Xuất bộ ảnh 4:5 giúp giữ nguyên tiêu đề, chữ màu, thụt đầu dòng và ảnh chèn giữa đoạn khi đăng Facebook. Ứng dụng tự chép sẵn tiêu đề để bạn dán nhanh.",
+                    text = "Xuất bộ ảnh tạp chí 4:5 tự động bố trí ảnh lớn, chia cột báo và cân đối chữ tràn đều trên từng trang khi đăng Facebook. Ứng dụng tự chép sẵn tiêu đề để bạn dán nhanh.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -882,11 +882,11 @@ fun EventDetailScreen(
                 ShareOptionTile(
                     icon = Icons.Rounded.AutoStories,
                     title = if (exportingShareMode == 1) {
-                        "Đang xuất bộ ảnh nhiều trang..."
+                        "Đang dàn trang tạp chí..."
                     } else {
-                        "Xuất bộ ảnh nhiều trang (tối ưu Facebook)"
+                        "Xuất bộ ảnh tạp chí 4:5 (tối ưu Facebook)"
                     },
-                    subtitle = "Tự chia thành các trang sách 4:5 sắc nét, giữ nguyên ảnh xen giữa đoạn & đánh số trang",
+                    subtitle = "Tự bố trí ảnh lớn, ghép ảnh đôi/bộ 3, chia 2 cột báo & cân đều từng trang",
                     enabled = !isExportingShareImage,
                     testTag = "share_option_article_carousel",
                     onClick = {
@@ -907,7 +907,7 @@ fun EventDetailScreen(
                             showShareSheet = false
                             if (pageCount > 0) {
                                 snackbarHostState.showSnackbar(
-                                    "Đã tạo $pageCount trang ảnh (4:5). Đã chép sẵn tiêu đề để dán lên Facebook!"
+                                    "Đã dàn xong $pageCount trang tạp chí (4:5). Đã chép sẵn tiêu đề để dán lên Facebook!"
                                 )
                             } else {
                                 snackbarHostState.showSnackbar("Không thể xuất bộ ảnh bài viết. Hãy thử lại.")

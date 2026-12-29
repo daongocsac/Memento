@@ -43,15 +43,6 @@ object ShareArticleHelper {
     private const val FIRST_LINE_INDENT_PX = 52
     private const val PARAGRAPH_INDENT_PREFIX = "    "
 
-    // 4:5 portrait ratio — optimal multi-page book carousel format for Facebook mobile feed
-    internal const val CAROUSEL_WIDTH = 1080
-    internal const val CAROUSEL_HEIGHT = 1350
-    private const val CAROUSEL_TOP_PAD = 64
-    private const val CAROUSEL_RUNNING_HEADER_HEIGHT = 60
-    private const val CAROUSEL_FOOTER_HEIGHT = 86
-    private const val CAROUSEL_MAX_IMAGE_HEIGHT = 620
-    internal const val MAX_CAROUSEL_PAGES = 20
-
     internal fun buildShortCarouselCaption(item: EventWithCategory): String {
         val ev = item.event
         val cleanTitle = MementoRichText.parseInlineAnnotatedString(ev.title).text.trim()
@@ -61,51 +52,6 @@ object ShareArticleHelper {
             item.category?.let { append(" • ${it.name}") }
         }
         return if (cleanTitle.isNotEmpty()) "$cleanTitle\n$meta" else meta
-    }
-
-    internal fun paginateDrawOpHeights(
-        heights: List<Int>,
-        isSpacer: List<Boolean>,
-        firstPageMaxHeight: Int,
-        nextPageMaxHeight: Int,
-        maxPages: Int = MAX_CAROUSEL_PAGES
-    ): List<IntRange> {
-        if (heights.isEmpty() || heights.size != isSpacer.size || maxPages <= 0) {
-            return emptyList()
-        }
-        val pages = mutableListOf<IntRange>()
-        var i = 0
-        var pageIndex = 0
-        while (i < heights.size && pages.size < maxPages) {
-            while (i < heights.size && isSpacer[i]) i++
-            if (i >= heights.size) break
-
-            val maxHeight = (if (pageIndex == 0) firstPageMaxHeight else nextPageMaxHeight)
-                .coerceAtLeast(1)
-            val start = i
-            var used = 0
-            var lastNonSpacer = i
-
-            while (i < heights.size) {
-                val h = heights[i].coerceAtLeast(0)
-                if (i == start) {
-                    used = h
-                    lastNonSpacer = i
-                    i++
-                } else if (used + h <= maxHeight) {
-                    used += h
-                    if (!isSpacer[i]) {
-                        lastNonSpacer = i
-                    }
-                    i++
-                } else {
-                    break
-                }
-            }
-            pages.add(start..lastNonSpacer)
-            pageIndex++
-        }
-        return pages
     }
 
     fun buildFormattedShareText(item: EventWithCategory): String {
@@ -252,7 +198,8 @@ object ShareArticleHelper {
 
         val pageFiles = withContext(Dispatchers.IO) {
             runCatching {
-                renderArticleCarouselImageFiles(
+                val outDir = cleanAndGetShareDir(context)
+                MagazineCarouselExporter.renderMagazineCarousel(
                     context = context,
                     item = item,
                     backgroundColor = backgroundColor,
@@ -260,7 +207,8 @@ object ShareArticleHelper {
                     mutedColor = mutedColor,
                     primaryColor = primaryColor,
                     outlineColor = outlineColor,
-                    quoteBgColor = quoteBgColor
+                    quoteBgColor = quoteBgColor,
+                    outputDir = outDir
                 )
             }.getOrDefault(emptyList())
         }
@@ -286,9 +234,9 @@ object ShareArticleHelper {
         onSuppressNextAutoLock()
         try {
             val chooserTitle = if (uris.size > 1) {
-                "Chia sẻ bộ ảnh (${uris.size} trang)"
+                "Chia sẻ bộ ảnh tạp chí (${uris.size} trang)"
             } else {
-                "Chia sẻ ảnh bài viết"
+                "Chia sẻ trang tạp chí"
             }
             context.startActivity(Intent.createChooser(intent, chooserTitle))
         } catch (_: ActivityNotFoundException) {
@@ -666,163 +614,6 @@ object ShareArticleHelper {
         val footerLayout = buildStaticLayout("—  ✦  —", palette.ornamentPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_CENTER, justify = false)
         addOp(DrawOp.SpacerOp(12))
         addOp(DrawOp.LayoutOp(footerLayout, HORIZONTAL_PADDING.toFloat(), height = footerLayout.height + closingExtraBottomPad))
-    }
-
-    private fun renderArticleCarouselImageFiles(
-        context: Context,
-        item: EventWithCategory,
-        backgroundColor: Int,
-        textColor: Int,
-        mutedColor: Int,
-        primaryColor: Int,
-        outlineColor: Int,
-        quoteBgColor: Int
-    ): List<File> {
-        val palette = createTypographyPalette(context, backgroundColor, textColor, mutedColor, primaryColor)
-        val headerOps = buildHeaderOps(item, palette, primaryColor, outlineColor)
-        val headerHeight = headerOps.sumOf { it.height }
-
-        val nextPageContentMaxHeight = CAROUSEL_HEIGHT - CAROUSEL_TOP_PAD - CAROUSEL_RUNNING_HEADER_HEIGHT - CAROUSEL_FOOTER_HEIGHT
-        val firstPageContentMaxHeight = (CAROUSEL_HEIGHT - CAROUSEL_TOP_PAD - headerHeight - CAROUSEL_FOOTER_HEIGHT)
-
-        val decodedBitmaps = mutableListOf<Bitmap>()
-        val contentOps = mutableListOf<DrawOp>()
-
-        buildContentOps(
-            item = item,
-            palette = palette,
-            primaryColor = primaryColor,
-            outlineColor = outlineColor,
-            quoteBgColor = quoteBgColor,
-            maxInlineImageHeight = CAROUSEL_MAX_IMAGE_HEIGHT,
-            maxRemainingImageHeight = CAROUSEL_MAX_IMAGE_HEIGHT,
-            maxTextChunkHeight = nextPageContentMaxHeight - 24,
-            closingExtraBottomPad = 24,
-            decodedBitmaps = decodedBitmaps,
-            addOp = { contentOps.add(it) }
-        )
-
-        val pageRanges = if (contentOps.isEmpty()) {
-            listOf<IntRange>()
-        } else {
-            paginateDrawOpHeights(
-                heights = contentOps.map { it.height },
-                isSpacer = contentOps.map { it is DrawOp.SpacerOp },
-                firstPageMaxHeight = if (firstPageContentMaxHeight >= 140) firstPageContentMaxHeight else 1,
-                nextPageMaxHeight = nextPageContentMaxHeight,
-                maxPages = MAX_CAROUSEL_PAGES
-            )
-        }
-
-        val totalPages = pageRanges.size.coerceAtLeast(1)
-        val dir = cleanAndGetShareDir(context)
-        val timestamp = System.currentTimeMillis()
-        val outFiles = mutableListOf<File>()
-        val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
-        val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-            color = outlineColor
-            alpha = 115
-        }
-        val cleanTitle = MementoRichText.parseInlineAnnotatedString(item.event.title).text.trim()
-        val runningTitle = if (cleanTitle.length > 42) cleanTitle.take(40).trimEnd() + "…" else cleanTitle
-
-        try {
-            for (pageIdx in 0 until totalPages) {
-                val bitmap = Bitmap.createBitmap(CAROUSEL_WIDTH, CAROUSEL_HEIGHT, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(backgroundColor)
-
-                // Subtle hairline stationery frame
-                canvas.drawRoundRect(
-                    RectF(28f, 28f, (CAROUSEL_WIDTH - 28).toFloat(), (CAROUSEL_HEIGHT - 28).toFloat()),
-                    24f,
-                    24f,
-                    framePaint
-                )
-
-                var cursorY = CAROUSEL_TOP_PAD.toFloat()
-                if (pageIdx == 0) {
-                    for (op in headerOps) {
-                        cursorY = drawOpOnCanvas(canvas, op, cursorY, rectPaint, linePaint)
-                    }
-                } else {
-                    // Delicate running header on pages 2..N
-                    val headerBaseY = cursorY + 24f
-                    canvas.drawText(runningTitle, HORIZONTAL_PADDING.toFloat(), headerBaseY, palette.runningHeaderTitlePaint)
-                    val mark = "MEMENTO"
-                    val markW = palette.footerBrandPaint.measureText(mark)
-                    canvas.drawText(
-                        mark,
-                        (CAROUSEL_WIDTH - HORIZONTAL_PADDING - markW),
-                        headerBaseY,
-                        palette.footerBrandPaint
-                    )
-                    linePaint.color = outlineColor
-                    linePaint.alpha = 140
-                    canvas.drawLine(
-                        HORIZONTAL_PADDING.toFloat(),
-                        cursorY + 38f,
-                        (CAROUSEL_WIDTH - HORIZONTAL_PADDING).toFloat(),
-                        cursorY + 38f,
-                        linePaint
-                    )
-                    linePaint.alpha = 255
-                    cursorY += CAROUSEL_RUNNING_HEADER_HEIGHT.toFloat()
-                }
-
-                val range = pageRanges.getOrNull(pageIdx)
-                if (range != null) {
-                    for (opIndex in range) {
-                        cursorY = drawOpOnCanvas(canvas, contentOps[opIndex], cursorY, rectPaint, linePaint)
-                    }
-                }
-
-                // Footer bar
-                val footerTopY = (CAROUSEL_HEIGHT - CAROUSEL_FOOTER_HEIGHT).toFloat()
-                linePaint.color = outlineColor
-                linePaint.alpha = 140
-                canvas.drawLine(
-                    HORIZONTAL_PADDING.toFloat(),
-                    footerTopY + 8f,
-                    (CAROUSEL_WIDTH - HORIZONTAL_PADDING).toFloat(),
-                    footerTopY + 8f,
-                    linePaint
-                )
-                linePaint.alpha = 255
-
-                val footerTextY = footerTopY + 46f
-                canvas.drawText("MEMENTO", HORIZONTAL_PADDING.toFloat(), footerTextY, palette.footerBrandPaint)
-
-                val pageLabel = "Trang ${pageIdx + 1} / $totalPages"
-                val pageLabelWidth = palette.footerPagePaint.measureText(pageLabel)
-                val rightEdge = (CAROUSEL_WIDTH - HORIZONTAL_PADDING).toFloat()
-                canvas.drawText(pageLabel, rightEdge - pageLabelWidth, footerTextY, palette.footerPagePaint)
-
-                if (totalPages > 1 && pageIdx < totalPages - 1) {
-                    val hint = "Vuốt tiếp →"
-                    val hintWidth = palette.swipeHintPaint.measureText(hint)
-                    canvas.drawText(
-                        hint,
-                        rightEdge - pageLabelWidth - 28f - hintWidth,
-                        footerTextY,
-                        palette.swipeHintPaint
-                    )
-                }
-
-                val outFile = File(dir, "memento_carousel_${item.event.id}_${timestamp}_p${pageIdx + 1}.png")
-                FileOutputStream(outFile).use { stream ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, stream)
-                }
-                bitmap.recycle()
-                outFiles.add(outFile)
-            }
-        } finally {
-            decodedBitmaps.forEach { it.recycle() }
-        }
-        return outFiles
     }
 
     private fun renderArticleToImageFile(
