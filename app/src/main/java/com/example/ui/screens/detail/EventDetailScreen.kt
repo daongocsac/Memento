@@ -45,6 +45,9 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.TextSnippet
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -55,6 +58,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -65,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,8 +103,10 @@ import com.example.ui.components.EditorialRichArticleBody
 import com.example.ui.components.FullScreenPhotoViewerDialog
 import com.example.ui.components.ImportanceBadge
 import com.example.ui.components.ReaderTypographyControlsBar
+import androidx.compose.ui.graphics.toArgb
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.MementoRichText
+import com.example.util.ShareArticleHelper
 import com.example.util.VietnameseDateTimeUtils
 import java.io.File
 
@@ -117,6 +124,8 @@ fun EventDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showReaderSettings by remember { mutableStateOf(false) }
+    var showShareSheet by remember { mutableStateOf(false) }
+    var isExportingShareImage by remember { mutableStateOf(false) }
     var previewPhotoIndex by remember { mutableIntStateOf(-1) }
     var isSavingPhotos by remember { mutableStateOf(false) }
     var pendingSinglePhoto by remember { mutableStateOf<File?>(null) }
@@ -181,32 +190,8 @@ fun EventDetailScreen(
         }
     }
 
-    fun shareEventAsText(item: EventWithCategory) {
-        val ev = item.event
-        val shareText = buildString {
-            appendLine(ev.title)
-            append("Ngày: ${VietnameseDateTimeUtils.formatFullDateVi(ev.eventDate)}")
-            if (!ev.eventTime.isNullOrBlank()) {
-                append(" • ${ev.eventTime}")
-            }
-            appendLine()
-            item.category?.let { appendLine("Danh mục: ${it.name}") }
-            appendLine("Mức độ: ${ev.importance.labelVi}")
-            if (ev.description.isNotBlank()) {
-                appendLine()
-                appendLine(MementoRichText.toPlainPreviewText(ev.description))
-            }
-        }.trim()
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, ev.title)
-            putExtra(Intent.EXTRA_TEXT, shareText)
-        }
-        onSuppressNextAutoLock()
-        try {
-            context.startActivity(Intent.createChooser(intent, "Chia sẻ sự kiện"))
-        } catch (_: ActivityNotFoundException) {
-        }
+    fun openShareSheet() {
+        showShareSheet = true
     }
 
     Scaffold(
@@ -254,7 +239,7 @@ fun EventDetailScreen(
                             )
                         }
                         IconButton(
-                            onClick = { shareEventAsText(item) },
+                            onClick = { openShareSheet() },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("detail_share_button")
@@ -795,7 +780,7 @@ fun EventDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { shareEventAsText(item) },
+                                onClick = { openShareSheet() },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -858,6 +843,176 @@ fun EventDetailScreen(
             onSuppressNextAutoLock = onSuppressNextAutoLock,
             onDismiss = { previewPhotoIndex = -1 }
         )
+    }
+
+    val shareItem = uiState.eventWithCategory
+    if (showShareSheet && shareItem != null) {
+        val bgArgb = MaterialTheme.colorScheme.background.toArgb()
+        val textArgb = MaterialTheme.colorScheme.onSurface.toArgb()
+        val mutedArgb = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
+        val primaryArgb = MaterialTheme.colorScheme.primary.toArgb()
+        val outlineArgb = MaterialTheme.colorScheme.outlineVariant.toArgb()
+        val quoteBgArgb = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f).toArgb()
+
+        ModalBottomSheet(
+            onDismissRequest = { if (!isExportingShareImage) showShareSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Chia sẻ bài viết",
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = LoraFontFamily),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Do Facebook chặn tự điền chữ khi gửi kèm ảnh, chế độ đầu tiên sẽ tự chép sẵn nội dung đã giữ định dạng để bạn bấm Dán ngay khi đăng bài.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                ShareOptionTile(
+                    icon = Icons.Rounded.ContentCopy,
+                    title = if (shareItem.event.attachments.isNotEmpty()) {
+                        "Chép nội dung & gửi kèm ảnh (${shareItem.event.attachments.size})"
+                    } else {
+                        "Chép nội dung giữ bố cục"
+                    },
+                    subtitle = "Tốt nhất cho Facebook, Zalo, Messenger (giữ xuống dòng & thụt đầu dòng)",
+                    enabled = !isExportingShareImage,
+                    testTag = "share_option_text_and_photos",
+                    onClick = {
+                        showShareSheet = false
+                        coroutineScope.launch {
+                            val hadPhotos = ShareArticleHelper.shareTextAndPhotosForFacebook(
+                                context = context,
+                                item = shareItem,
+                                onSuppressNextAutoLock = onSuppressNextAutoLock
+                            )
+                            snackbarHostState.showSnackbar(
+                                if (hadPhotos) {
+                                    "Đã chép nội dung! Khi mở Facebook bạn chỉ cần bấm Dán."
+                                } else {
+                                    "Đã chép nội dung bài viết giữ nguyên định dạng."
+                                }
+                            )
+                        }
+                    }
+                )
+
+                ShareOptionTile(
+                    icon = Icons.Rounded.Image,
+                    title = if (isExportingShareImage) "Đang xuất ảnh bài viết..." else "Xuất nguyên bài thành ảnh đẹp",
+                    subtitle = "Giữ y nguyên tiêu đề, thụt đầu dòng, trích dẫn và ảnh chèn giữa các đoạn",
+                    enabled = !isExportingShareImage,
+                    testTag = "share_option_article_image",
+                    onClick = {
+                        isExportingShareImage = true
+                        coroutineScope.launch {
+                            val ok = ShareArticleHelper.exportAndShareArticleImage(
+                                context = context,
+                                item = shareItem,
+                                backgroundColor = bgArgb,
+                                textColor = textArgb,
+                                mutedColor = mutedArgb,
+                                primaryColor = primaryArgb,
+                                outlineColor = outlineArgb,
+                                quoteBgColor = quoteBgArgb,
+                                onSuppressNextAutoLock = onSuppressNextAutoLock
+                            )
+                            isExportingShareImage = false
+                            showShareSheet = false
+                            if (!ok) {
+                                snackbarHostState.showSnackbar("Không thể xuất ảnh bài viết. Hãy thử chia sẻ dạng văn bản.")
+                            }
+                        }
+                    }
+                )
+
+                ShareOptionTile(
+                    icon = Icons.Rounded.TextSnippet,
+                    title = "Chỉ chia sẻ văn bản",
+                    subtitle = "Nhẹ gọn, gửi nhanh qua tin nhắn hoặc ghi chú khác",
+                    enabled = !isExportingShareImage,
+                    testTag = "share_option_text_only",
+                    onClick = {
+                        showShareSheet = false
+                        ShareArticleHelper.sharePlainTextOnly(
+                            context = context,
+                            item = shareItem,
+                            onSuppressNextAutoLock = onSuppressNextAutoLock
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareOptionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

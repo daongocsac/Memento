@@ -8,8 +8,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -52,7 +58,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,20 +69,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -250,7 +267,8 @@ fun EventCard(
     highlightedTitle: AnnotatedString? = null,
     highlightedDescription: AnnotatedString? = null,
     contentMatchLabel: String? = null,
-    showTimeBadge: Boolean = true
+    showTimeBadge: Boolean = true,
+    onPhotoClick: ((List<String>, Int) -> Unit)? = null
 ) {
     val event = item.event
     val category = item.category
@@ -466,37 +484,35 @@ fun EventCard(
                             }
                         }
                     } else {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Text(
+                        val previewStyle = MaterialTheme.typography.bodyMedium.copy(
+                            lineHeight = 21.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            JustifiedPreviewWithLeftLastLine(
                                 text = plainPreview,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    lineHeight = 21.sp,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Justify,
                                 maxLines = 4,
-                                overflow = TextOverflow.Ellipsis,
-                                onTextLayout = { result ->
-                                    if (result.hasVisualOverflow) {
-                                        hasOverflowingText = true
+                                style = previewStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onHasOverflow = { overflow ->
+                                    if (overflow != hasOverflowingText) {
+                                        hasOverflowingText = overflow
                                     }
                                 },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = if (hasOverflowingText) 21.dp else 0.dp)
+                                modifier = Modifier.fillMaxWidth()
                             )
                             if (hasOverflowingText) {
                                 Box(
                                     modifier = Modifier
-                                        .align(Alignment.BottomStart)
                                         .minimumInteractiveComponentSize()
-                                        .heightIn(min = 48.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable { isExpanded = true }
-                                        .padding(end = 12.dp, bottom = 1.dp)
+                                        .padding(top = 2.dp, end = 12.dp, bottom = 2.dp)
                                         .testTag("event_card_expand_${event.id}"),
-                                    contentAlignment = Alignment.BottomStart
+                                    contentAlignment = Alignment.TopStart
                                 ) {
                                     Text(
                                         text = "Xem thêm",
@@ -514,8 +530,16 @@ fun EventCard(
                 }
 
                 if (showPhotos) {
+                    val photoPaths = remember(availablePhotos) {
+                        availablePhotos.map { it.absolutePath }
+                    }
                     FeedPhotoShowcase(
                         photoFiles = availablePhotos,
+                        onPhotoClick = if (onPhotoClick != null) {
+                            { index -> onPhotoClick(photoPaths, index) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -606,10 +630,115 @@ fun EventCard(
 }
 
 @Composable
+private fun JustifiedPreviewWithLeftLastLine(
+    text: String,
+    maxLines: Int,
+    style: TextStyle,
+    color: Color,
+    onHasOverflow: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+        val measureResult = remember(text, style, maxWidthPx, maxLines) {
+            textMeasurer.measure(
+                text = AnnotatedString(text),
+                style = style,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = maxLines,
+                constraints = Constraints(maxWidth = maxWidthPx)
+            )
+        }
+        LaunchedEffect(measureResult.hasVisualOverflow) {
+            onHasOverflow(measureResult.hasVisualOverflow)
+        }
+
+        if (measureResult.lineCount <= 1) {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            val lineEntries = remember(measureResult, text) {
+                val lastIdx = measureResult.lineCount - 1
+                (0 until lastIdx).map { lineIdx ->
+                    val start = measureResult.getLineStart(lineIdx)
+                    val endVisible = measureResult.getLineEnd(lineIdx, visibleEnd = true)
+                    val endFull = measureResult.getLineEnd(lineIdx, visibleEnd = false)
+                    val lineSlice = text.substring(start, endVisible).trim()
+                    val isHardBreak = endFull > start && text.getOrNull(endFull - 1) == '\n'
+                    val words = if (isHardBreak) {
+                        emptyList()
+                    } else {
+                        lineSlice.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                    }
+                    Triple(lineSlice, isHardBreak, words)
+                }
+            }
+            val lastIdx = measureResult.lineCount - 1
+            Column(modifier = Modifier.fillMaxWidth()) {
+                lineEntries.forEach { (lineSlice, isHardBreak, words) ->
+                    if (!isHardBreak && words.size >= 2) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            words.forEach { word ->
+                                Text(
+                                    text = word,
+                                    style = style,
+                                    color = color,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = lineSlice,
+                            style = style,
+                            color = color,
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                val lastStart = measureResult.getLineStart(lastIdx)
+                val remaining = text.substring(lastStart).trimStart().replace('\n', ' ')
+                Text(
+                    text = remaining,
+                    style = style,
+                    color = color,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun CompactJournalRow(
     item: EventWithCategory,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    highlightedTitle: AnnotatedString? = null,
+    highlightedDescription: AnnotatedString? = null,
+    dateLabel: String? = null,
+    contentMatchLabel: String? = null
 ) {
     val event = item.event
     val category = item.category
@@ -662,7 +791,7 @@ fun CompactJournalRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -676,21 +805,54 @@ fun CompactJournalRow(
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Text(
-                    text = event.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = LoraFontFamily,
-                        fontSize = 15.5.sp,
-                        lineHeight = 20.sp
-                    ),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (plainPreview.isNotBlank()) {
+                if (!dateLabel.isNullOrBlank()) {
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (highlightedTitle != null) {
+                    Text(
+                        text = highlightedTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = LoraFontFamily,
+                            fontSize = 15.5.sp,
+                            lineHeight = 20.sp
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(
+                        text = event.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = LoraFontFamily,
+                            fontSize = 15.5.sp,
+                            lineHeight = 20.sp
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (highlightedDescription != null) {
+                    Text(
+                        text = highlightedDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (plainPreview.isNotBlank()) {
                     Text(
                         text = plainPreview,
                         style = MaterialTheme.typography.bodySmall,
@@ -701,7 +863,7 @@ fun CompactJournalRow(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (category != null) {
                         Text(
@@ -713,7 +875,16 @@ fun CompactJournalRow(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (wordCount > 0) {
+                    if (!contentMatchLabel.isNullOrBlank()) {
+                        Text(
+                            text = if (category != null) "• $contentMatchLabel" else contentMatchLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (wordCount > 0) {
                         Text(
                             text = if (category != null) "• $wordCount từ" else "$wordCount từ",
                             style = MaterialTheme.typography.labelSmall,
@@ -816,6 +987,12 @@ fun FullScreenPhotoViewerDialog(
         }
     }
 
+    var activePageZoomed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState.currentPage) {
+        activePageZoomed = false
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -827,12 +1004,87 @@ fun FullScreenPhotoViewerDialog(
         ) {
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !activePageZoomed,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
+                var scale by remember(page) { mutableFloatStateOf(1f) }
+                var offset by remember(page) { mutableStateOf(Offset.Zero) }
+                var containerSize by remember(page) { mutableStateOf(IntSize.Zero) }
+
+                LaunchedEffect(pagerState.currentPage) {
+                    if (pagerState.currentPage != page) {
+                        scale = 1f
+                        offset = Offset.Zero
+                    }
+                }
+
+                LaunchedEffect(scale, pagerState.currentPage) {
+                    if (pagerState.currentPage == page) {
+                        activePageZoomed = scale > 1.02f
+                    }
+                }
+
+                fun clampOffset(raw: Offset, targetScale: Float): Offset {
+                    if (targetScale <= 1.02f || containerSize.width == 0 || containerSize.height == 0) {
+                        return Offset.Zero
+                    }
+                    val maxX = (containerSize.width * (targetScale - 1f)) / 2f
+                    val maxY = (containerSize.height * (targetScale - 1f)) / 2f
+                    return Offset(
+                        x = raw.x.coerceIn(-maxX, maxX),
+                        y = raw.y.coerceIn(-maxY, maxY)
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable(onClick = onDismiss),
+                        .onSizeChanged { containerSize = it }
+                        .pointerInput(page) {
+                            detectTapGestures(
+                                onDoubleTap = { tapOffset ->
+                                    if (scale > 1.05f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        val targetScale = 2.5f
+                                        val center = Offset(size.width / 2f, size.height / 2f)
+                                        val rawOffset = (center - tapOffset) * (targetScale - 1f)
+                                        scale = targetScale
+                                        offset = clampOffset(rawOffset, targetScale)
+                                    }
+                                },
+                                onTap = {
+                                    if (scale <= 1.05f) {
+                                        onDismiss()
+                                    }
+                                }
+                            )
+                        }
+                        .pointerInput(page) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pointerCount = event.changes.count { it.pressed }
+                                    if (pointerCount >= 2 || scale > 1.02f) {
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        if (zoomChange != 1f || (scale > 1.02f && panChange != Offset.Zero)) {
+                                            val newScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                            val newOffset = if (newScale <= 1.02f) {
+                                                Offset.Zero
+                                            } else {
+                                                clampOffset(offset + panChange, newScale)
+                                            }
+                                            scale = newScale
+                                            offset = newOffset
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     val photoFile by produceState<File?>(
@@ -852,6 +1104,12 @@ fun FullScreenPhotoViewerDialog(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 16.dp, vertical = 72.dp)
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offset.x
+                                    translationY = offset.y
+                                }
                         )
                     } else {
                         Column(

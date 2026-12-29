@@ -246,14 +246,12 @@ class MementoQaAuditUnitTest {
         val nfdResults = vm.uiState.first { it.filter.query == nfdQuery && it.results.size == 1 }.results
         assertEquals("Đi du lịch Đà Lạt", nfdResults.first().event.title)
 
-        // Filter combinations: category + importance + custom date range
+        // Filter combinations: category + custom date range
         vm.clearAllFilters()
         vm.onCategorySelected(tripCatId)
-        vm.onImportanceSelected(ImportanceLevel.VERY_IMPORTANT)
         vm.onCustomDateRangeSelected(d1, d2)
         val combined = vm.uiState.first {
             it.filter.selectedCategoryId == tripCatId &&
-                it.filter.selectedImportance == ImportanceLevel.VERY_IMPORTANT &&
                 it.filter.dateRangePreset == DateRangePreset.CUSTOM &&
                 it.results.size == 1
         }.results
@@ -353,5 +351,77 @@ class MementoQaAuditUnitTest {
             it.filter.scope == SearchScope.TITLE && it.results.size == 1
         }
         assertEquals("Ký kết hợp đồng thuê nhà", titleOnly.results.first().event.title)
+    }
+
+    @Test
+    fun test7_searchViewModel_paginatesAt20PerPageAndResetsOnFilterChange() = runTest {
+        val (repo, _, _) = newRepo()
+        val baseDate = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 7, 1)
+        for (i in 1..25) {
+            repo.saveNewEvent(
+                title = if (i == 25) "Bài viết cuối cùng đặc biệt" else "Bài viết số $i",
+                description = "Nội dung ghi chép $i",
+                eventDate = VietnameseDateTimeUtils.addDaysUtc(baseDate, i),
+                eventTime = "08:00",
+                categoryId = null,
+                importance = ImportanceLevel.NORMAL,
+                attachments = emptyList()
+            )
+        }
+
+        val vm = SearchViewModel(repo)
+        assertEquals(3, DateRangePreset.entries.size)
+        assertEquals(
+            listOf(DateRangePreset.ALL, DateRangePreset.THIS_MONTH, DateRangePreset.CUSTOM),
+            DateRangePreset.entries
+        )
+
+        val page0 = vm.uiState.first { it.totalResultCount == 25 }
+        assertEquals(20, page0.pagedResults.size)
+        assertEquals(0, page0.currentPage)
+        assertEquals(2, page0.totalPages)
+
+        vm.nextPage()
+        val page1 = vm.uiState.first { it.currentPage == 1 }
+        assertEquals(5, page1.pagedResults.size)
+
+        vm.onQueryChange("đặc biệt")
+        val filtered = vm.uiState.first { it.filter.query == "đặc biệt" && it.totalResultCount == 1 }
+        assertEquals(0, filtered.currentPage)
+        assertEquals(1, filtered.pagedResults.size)
+    }
+
+    @Test
+    fun test8_shareArticleHelper_preservesVietnameseFormatting() {
+        val sampleItem = com.example.data.local.EventWithCategory(
+            event = com.example.data.local.EventEntity(
+                id = 1L,
+                title = "Ngày mưa Đà Lạt",
+                description = "Đoạn mở đầu có dấu tiếng Việt.\nĐoạn thứ hai thụt đầu dòng.\n> Câu trích dẫn yêu thích\n- Gạch đầu dòng 1\n---\n![Buổi chiều](anh:1)",
+                eventDate = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 12, 18),
+                eventTime = "15:00",
+                categoryId = 2L,
+                importance = ImportanceLevel.NORMAL,
+                attachments = emptyList(),
+                createdAt = 1L,
+                updatedAt = 1L
+            ),
+            category = com.example.data.local.CategoryEntity(
+                id = 2L,
+                name = "Gia đình",
+                icon = "family",
+                color = 0xFF1E40AF
+            )
+        )
+        val text = com.example.util.ShareArticleHelper.buildFormattedShareText(sampleItem)
+        assertTrue(text.contains("Ngày mưa Đà Lạt"))
+        assertTrue(text.contains("15:00"))
+        assertTrue(text.contains("Gia đình"))
+        assertTrue(text.contains("    Đoạn mở đầu có dấu tiếng Việt."))
+        assertTrue(text.contains("    Đoạn thứ hai thụt đầu dòng."))
+        assertTrue(text.contains("❝ Câu trích dẫn yêu thích ❞"))
+        assertTrue(text.contains("• Gạch đầu dòng 1"))
+        assertTrue(text.contains("[Ảnh 1: Buổi chiều]"))
+        assertTrue(text.contains("───── ✦ ─────"))
     }
 }

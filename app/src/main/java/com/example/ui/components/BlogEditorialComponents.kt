@@ -45,11 +45,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -90,13 +89,9 @@ fun EditorialRichArticleBody(
         letterSpacing = if (fontStyle == ReaderFontStyle.EDITORIAL) 0.1.sp else 0.15.sp
     )
 
-    val firstParagraphIndex = remember(blocks) {
-        blocks.indexOfFirst { it is RichTextBlock.Paragraph }
-    }
-
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         blocks.forEachIndexed { blockIdx, block ->
             when (block) {
@@ -238,44 +233,31 @@ fun EditorialRichArticleBody(
                 }
 
                 is RichTextBlock.Paragraph -> {
-                    val parsed = remember(block.text) {
-                        MementoRichText.parseInlineAnnotatedString(block.text)
+                    val subParagraphs = remember(block.text) {
+                        block.text.split('\n')
+                            .map { it.trimEnd() }
+                            .filter { it.isNotBlank() }
                     }
-                    val shouldApplyLiteraryInitial = enableLiteraryOpening &&
-                        fontStyle == ReaderFontStyle.EDITORIAL &&
-                        blockIdx == firstParagraphIndex &&
-                        parsed.text.length >= 60 &&
-                        parsed.text.firstOrNull()?.isLetter() == true &&
-                        !block.text.trimStart().startsWith("*")
-
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val displayText = if (shouldApplyLiteraryInitial) {
-                        remember(parsed, primaryColor, textSize.bodySp) {
-                            buildAnnotatedString {
-                                append(parsed)
-                                addStyle(
-                                    style = SpanStyle(
-                                        fontFamily = LoraFontFamily,
-                                        fontSize = (textSize.bodySp + 12).sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = primaryColor
-                                    ),
-                                    start = 0,
-                                    end = 1
-                                )
-                            }
-                        }
-                    } else {
-                        parsed
-                    }
-
-                    Text(
-                        text = displayText,
-                        style = baseBodyStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Justify,
-                        modifier = Modifier.fillMaxWidth()
+                    val indentedStyle = baseBodyStyle.copy(
+                        textIndent = TextIndent(firstLine = 24.sp, restLine = 0.sp)
                     )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        subParagraphs.forEach { paraLine ->
+                            val parsedLine = remember(paraLine) {
+                                MementoRichText.parseInlineAnnotatedString(paraLine)
+                            }
+                            Text(
+                                text = parsedLine,
+                                style = indentedStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Justify,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
                 }
             }
         }

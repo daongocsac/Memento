@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -18,22 +17,31 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -41,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,16 +69,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.local.ImportanceLevel
-import com.example.ui.components.EventCard
+import com.example.ui.components.CompactJournalRow
 import com.example.util.CategoryIconMapper
 import com.example.util.ContentMatchSnippet
 import com.example.util.SearchScope
 import com.example.util.VietnameseDateTimeUtils
 import com.example.util.VietnameseSearchMatcher
+import java.text.Normalizer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,12 +91,36 @@ fun SearchScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val filter = uiState.filter
     var showDateRangePicker by remember { mutableStateOf(false) }
+    var showOtherCategoriesMenu by remember { mutableStateOf(false) }
     var queryField by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(filter.query))
     }
+    val listState = rememberLazyListState()
     val keyboardController = LocalSoftwareKeyboardController.current
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
     val highlightFg = MaterialTheme.colorScheme.primary
+
+    LaunchedEffect(uiState.currentPage) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    val workCategory = remember(uiState.categories) {
+        uiState.categories.firstOrNull { normalizeCategoryKey(it.name) == "cong viec" }
+    }
+    val familyCategory = remember(uiState.categories) {
+        uiState.categories.firstOrNull { normalizeCategoryKey(it.name) == "gia dinh" }
+    }
+    val pinnedCategoryIds = remember(workCategory, familyCategory) {
+        setOfNotNull(workCategory?.id, familyCategory?.id)
+    }
+    val otherCategories = remember(uiState.categories, pinnedCategoryIds) {
+        uiState.categories.filter { it.id !in pinnedCategoryIds }
+    }
+    val selectedOtherCategory = remember(otherCategories, filter.selectedCategoryId) {
+        otherCategories.firstOrNull { it.id == filter.selectedCategoryId }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -103,27 +137,20 @@ fun SearchScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 680.dp)
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Tìm kiếm sự kiện",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Tìm từ khóa trong nội dung bài viết, tiêu đề, danh mục hoặc ngày",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Tìm kiếm",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
 
                     if (filter.hasActiveFilters || queryField.text.isNotEmpty()) {
                         TextButton(
@@ -153,7 +180,11 @@ fun SearchScreen(
                         }
                     },
                     placeholder = {
-                        Text("Nhập từ khóa trong nội dung, tiêu đề, 13/12/2026...")
+                        Text(
+                            text = "Nhập từ khóa, tiêu đề hoặc ngày...",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     },
                     leadingIcon = {
                         Icon(
@@ -184,7 +215,7 @@ fun SearchScreen(
                     keyboardActions = KeyboardActions(
                         onSearch = { keyboardController?.hide() }
                     ),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("search_query_input")
@@ -192,6 +223,7 @@ fun SearchScreen(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -202,160 +234,242 @@ fun SearchScreen(
                     top = 4.dp,
                     bottom = 100.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-
-                // Search Scope Chips
-                item(key = "filter_scope", contentType = "filter_section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Tìm từ khóa trong",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(SearchScope.entries, key = { it.name }) { scope ->
-                                FilterChip(
-                                    selected = filter.scope == scope,
-                                    onClick = { viewModel.onScopeSelected(scope) },
-                                    label = { Text(scope.labelVi) },
-                                    modifier = Modifier.testTag("search_scope_${scope.name.lowercase()}")
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Date Range Filter Chips
-                item(key = "filter_date_range", contentType = "filter_section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Khoảng thời gian",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(DateRangePreset.entries, key = { it.name }) { preset ->
-                                val label = if (preset == DateRangePreset.CUSTOM &&
-                                    filter.dateRangePreset == DateRangePreset.CUSTOM &&
-                                    filter.customStartDate != null
+                // Compact Filter Panel
+                item(key = "compact_filters", contentType = "filter_section") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            // Row 1: Search Scope
+                            CompactFilterRow(label = "Phạm vi") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val startStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(filter.customStartDate)
-                                    val endStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(
-                                        filter.customEndDate ?: filter.customStartDate
-                                    )
-                                    "$startStr – $endStr"
-                                } else {
-                                    preset.labelVi
+                                    items(SearchScope.entries, key = { it.name }) { scope ->
+                                        FilterChip(
+                                            selected = filter.scope == scope,
+                                            onClick = { viewModel.onScopeSelected(scope) },
+                                            label = { Text(scope.labelVi, maxLines = 1) },
+                                            modifier = Modifier.testTag("search_scope_${scope.name.lowercase()}")
+                                        )
+                                    }
                                 }
+                            }
 
-                                FilterChip(
-                                    selected = filter.dateRangePreset == preset,
-                                    onClick = {
-                                        if (preset == DateRangePreset.CUSTOM) {
-                                            showDateRangePicker = true
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+
+                            // Row 2: Date Range (ONLY 3 options: Mọi thời gian, Tháng này, Tùy chọn)
+                            CompactFilterRow(label = "Thời gian") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    items(DateRangePreset.entries, key = { it.name }) { preset ->
+                                        val label = if (
+                                            preset == DateRangePreset.CUSTOM &&
+                                            filter.dateRangePreset == DateRangePreset.CUSTOM &&
+                                            filter.customStartDate != null
+                                        ) {
+                                            val startStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(filter.customStartDate)
+                                            val endStr = VietnameseDateTimeUtils.formatDateDdMmYyyy(
+                                                filter.customEndDate ?: filter.customStartDate
+                                            )
+                                            if (startStr == endStr) startStr else "$startStr – $endStr"
                                         } else {
-                                            viewModel.onDatePresetSelected(preset)
+                                            preset.labelVi
                                         }
-                                    },
-                                    leadingIcon = if (preset == DateRangePreset.CUSTOM) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CalendarMonth,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
+
+                                        FilterChip(
+                                            selected = filter.dateRangePreset == preset,
+                                            onClick = {
+                                                if (preset == DateRangePreset.CUSTOM) {
+                                                    showDateRangePicker = true
+                                                } else {
+                                                    viewModel.onDatePresetSelected(preset)
+                                                }
+                                            },
+                                            leadingIcon = if (preset == DateRangePreset.CUSTOM) {
+                                                {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.CalendarMonth,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                            label = { Text(label, maxLines = 1) },
+                                            modifier = Modifier.testTag("search_date_${preset.name.lowercase()}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+
+                            // Row 3: Category (Tất cả, Công việc, Gia đình, Khác ▾)
+                            CompactFilterRow(label = "Danh mục") {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    item(key = "cat_all") {
+                                        FilterChip(
+                                            selected = filter.selectedCategoryId == null,
+                                            onClick = { viewModel.onCategorySelected(null) },
+                                            label = { Text("Tất cả", maxLines = 1) },
+                                            modifier = Modifier.testTag("search_cat_all")
+                                        )
+                                    }
+                                    if (workCategory != null) {
+                                        item(key = "cat_work_${workCategory.id}") {
+                                            FilterChip(
+                                                selected = filter.selectedCategoryId == workCategory.id,
+                                                onClick = {
+                                                    viewModel.onCategorySelected(
+                                                        if (filter.selectedCategoryId == workCategory.id) null else workCategory.id
+                                                    )
+                                                },
+                                                label = { Text(workCategory.name, maxLines = 1) },
+                                                modifier = Modifier.testTag("search_cat_work")
                                             )
                                         }
-                                    } else null,
-                                    label = { Text(label) }
-                                )
+                                    }
+                                    if (familyCategory != null) {
+                                        item(key = "cat_family_${familyCategory.id}") {
+                                            FilterChip(
+                                                selected = filter.selectedCategoryId == familyCategory.id,
+                                                onClick = {
+                                                    viewModel.onCategorySelected(
+                                                        if (filter.selectedCategoryId == familyCategory.id) null else familyCategory.id
+                                                    )
+                                                },
+                                                label = { Text(familyCategory.name, maxLines = 1) },
+                                                modifier = Modifier.testTag("search_cat_family")
+                                            )
+                                        }
+                                    }
+                                    if (otherCategories.isNotEmpty()) {
+                                        item(key = "cat_other_dropdown") {
+                                            Box {
+                                                FilterChip(
+                                                    selected = selectedOtherCategory != null,
+                                                    onClick = { showOtherCategoriesMenu = true },
+                                                    leadingIcon = selectedOtherCategory?.let { cat ->
+                                                        {
+                                                            Icon(
+                                                                imageVector = CategoryIconMapper.iconFor(cat.icon),
+                                                                contentDescription = null,
+                                                                tint = Color(cat.color),
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            text = selectedOtherCategory?.name ?: "Khác",
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    },
+                                                    trailingIcon = {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.ArrowDropDown,
+                                                            contentDescription = "Chọn danh mục khác",
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("search_cat_other_dropdown")
+                                                )
+                                                DropdownMenu(
+                                                    expanded = showOtherCategoriesMenu,
+                                                    onDismissRequest = { showOtherCategoriesMenu = false }
+                                                ) {
+                                                    otherCategories.forEach { cat ->
+                                                        val isSelected = filter.selectedCategoryId == cat.id
+                                                        DropdownMenuItem(
+                                                            text = {
+                                                                Text(
+                                                                    text = cat.name,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                                                                )
+                                                            },
+                                                            leadingIcon = {
+                                                                Icon(
+                                                                    imageVector = CategoryIconMapper.iconFor(cat.icon),
+                                                                    contentDescription = null,
+                                                                    tint = Color(cat.color),
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            },
+                                                            trailingIcon = if (isSelected) {
+                                                                {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Check,
+                                                                        contentDescription = null,
+                                                                        tint = MaterialTheme.colorScheme.primary,
+                                                                        modifier = Modifier.size(18.dp)
+                                                                    )
+                                                                }
+                                                            } else {
+                                                                null
+                                                            },
+                                                            onClick = {
+                                                                viewModel.onCategorySelected(cat.id)
+                                                                showOtherCategoriesMenu = false
+                                                            },
+                                                            modifier = Modifier.testTag("search_cat_option_${cat.id}")
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                // Importance Filter Chips
-                item(key = "filter_importance", contentType = "filter_section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Mức độ quan trọng",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item(key = "imp_all") {
-                                FilterChip(
-                                    selected = filter.selectedImportance == null,
-                                    onClick = { viewModel.onImportanceSelected(null) },
-                                    label = { Text("Tất cả") }
-                                )
-                            }
-                            items(ImportanceLevel.entries, key = { it.storageKey }) { level ->
-                                FilterChip(
-                                    selected = filter.selectedImportance == level,
-                                    onClick = {
-                                        viewModel.onImportanceSelected(
-                                            if (filter.selectedImportance == level) null else level
-                                        )
-                                    },
-                                    label = { Text(level.labelVi) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Category Filter Chips
-                item(key = "filter_category", contentType = "filter_section") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Danh mục",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item(key = "cat_all") {
-                                FilterChip(
-                                    selected = filter.selectedCategoryId == null,
-                                    onClick = { viewModel.onCategorySelected(null) },
-                                    label = { Text("Tất cả") }
-                                )
-                            }
-                            items(uiState.categories, key = { it.id }) { cat ->
-                                FilterChip(
-                                    selected = filter.selectedCategoryId == cat.id,
-                                    onClick = {
-                                        viewModel.onCategorySelected(
-                                            if (filter.selectedCategoryId == cat.id) null else cat.id
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = CategoryIconMapper.iconFor(cat.icon),
-                                            contentDescription = null,
-                                            tint = Color(cat.color),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = { Text(cat.name) }
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Result Count Header
+                // Result Count & Page Header
                 item(key = "results_count", contentType = "results_count") {
-                    Text(
-                        text = "${uiState.results.size} kết quả phù hợp",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Mục lục • ${uiState.totalResultCount} kết quả",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (uiState.totalPages > 1) {
+                            Text(
+                                text = "Trang ${uiState.currentPage + 1}/${uiState.totalPages}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
-                if (uiState.results.isEmpty()) {
+                if (uiState.pagedResults.isEmpty()) {
                     item(key = "search_empty", contentType = "empty_state") {
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
@@ -377,13 +491,13 @@ fun SearchScreen(
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Text(
-                                    text = "Không tìm thấy sự kiện nào phù hợp",
+                                    text = "Không tìm thấy bài viết nào phù hợp",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "Hãy thử từ khóa khác hoặc điều chỉnh bộ lọc thời gian, danh mục.",
+                                    text = "Hãy thử từ khóa khác hoặc điều chỉnh thời gian, danh mục.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -393,12 +507,12 @@ fun SearchScreen(
                     }
                 } else {
                     items(
-                        items = uiState.results,
+                        items = uiState.pagedResults,
                         key = { "search_event_${it.event.id}" },
-                        contentType = { "search_event" }
+                        contentType = { "search_toc_row" }
                     ) { item ->
                         val activeQuery = filter.query.trim()
-                        val highlightedTitle = remember(item.event.title, activeQuery, highlightBg, highlightFg) {
+                        val highlightedTitle = remember(item.event.title, activeQuery, filter.scope, highlightBg, highlightFg) {
                             if (activeQuery.isEmpty() || filter.scope == SearchScope.CONTENT) {
                                 null
                             } else {
@@ -426,21 +540,70 @@ fun SearchScreen(
                                 )
                             }
                         }
+                        val dateLabel = remember(item.event.eventDate) {
+                            VietnameseDateTimeUtils.formatDateDdMmYyyy(item.event.eventDate)
+                        }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = VietnameseDateTimeUtils.formatFullDateVi(item.event.eventDate),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                            EventCard(
-                                item = item,
-                                onClick = { onEventClick(item.event.id) },
-                                highlightedTitle = highlightedTitle,
-                                highlightedDescription = highlightedSnippet,
-                                contentMatchLabel = if (highlightedSnippet != null) "Khớp trong nội dung" else null
-                            )
+                        CompactJournalRow(
+                            item = item,
+                            onClick = { onEventClick(item.event.id) },
+                            highlightedTitle = highlightedTitle,
+                            highlightedDescription = highlightedSnippet,
+                            dateLabel = dateLabel,
+                            contentMatchLabel = if (highlightedSnippet != null) "Khớp nội dung" else null
+                        )
+                    }
+
+                    if (uiState.totalPages > 1) {
+                        item(key = "pagination_bar", contentType = "pagination") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = { viewModel.prevPage() },
+                                    enabled = uiState.currentPage > 0,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("search_prev_page")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Text("Trước")
+                                }
+
+                                Text(
+                                    text = "Trang ${uiState.currentPage + 1} / ${uiState.totalPages}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium
+                                )
+
+                                OutlinedButton(
+                                    onClick = { viewModel.nextPage() },
+                                    enabled = uiState.currentPage < uiState.totalPages - 1,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("search_next_page")
+                                ) {
+                                    Text("Sau")
+                                    Spacer(modifier = Modifier.size(6.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -482,6 +645,37 @@ fun SearchScreen(
             )
         }
     }
+}
+
+@Composable
+private fun CompactFilterRow(
+    label: String,
+    content: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.widthIn(min = 60.dp)
+        )
+        Box(modifier = Modifier.weight(1f)) {
+            content()
+        }
+    }
+}
+
+private fun normalizeCategoryKey(raw: String): String {
+    val trimmed = raw.trim().lowercase().replace('đ', 'd')
+    return Normalizer.normalize(trimmed, Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        .replace(Regex("\\s+"), " ")
 }
 
 private fun buildHighlightedAnnotatedString(
@@ -536,4 +730,3 @@ private fun buildSnippetAnnotatedString(
         append("...")
     }
 }
-

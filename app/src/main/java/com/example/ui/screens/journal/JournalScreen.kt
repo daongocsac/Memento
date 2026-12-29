@@ -63,6 +63,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +91,7 @@ import com.example.data.preferences.JournalViewMode
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.CompactJournalRow
 import com.example.ui.components.EventCard
+import com.example.ui.components.FullScreenPhotoViewerDialog
 import com.example.ui.components.MementoBrandMark
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.CategoryIconMapper
@@ -109,6 +111,8 @@ fun JournalScreen(
     val todayFormatted = remember { VietnameseDateTimeUtils.formatTodayHeaderVi() }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+    var viewerPhotoPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var viewerInitialIndex by remember { mutableIntStateOf(0) }
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 4 }
     }
@@ -270,7 +274,11 @@ fun JournalScreen(
                                             EventCard(
                                                 item = item,
                                                 onClick = { onEventClick(item.event.id) },
-                                                showTimeBadge = false
+                                                showTimeBadge = false,
+                                                onPhotoClick = { paths, idx ->
+                                                    viewerPhotoPaths = paths
+                                                    viewerInitialIndex = idx
+                                                }
                                             )
                                         }
                                     }
@@ -367,6 +375,14 @@ fun JournalScreen(
                 }
             }
         }
+    }
+
+    if (viewerPhotoPaths.isNotEmpty()) {
+        FullScreenPhotoViewerDialog(
+            photoPaths = viewerPhotoPaths,
+            initialIndex = viewerInitialIndex,
+            onDismiss = { viewerPhotoPaths = emptyList() }
+        )
     }
 }
 

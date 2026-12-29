@@ -1,0 +1,608 @@
+package com.example.util
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.text.LineBreaker
+import android.net.Uri
+import android.os.Build
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.style.LeadingMarginSpan
+import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
+import com.example.data.local.EventWithCategory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+object ShareArticleHelper {
+
+    private const val SHARE_CACHE_DIR = "shared_articles"
+    private const val CANVAS_WIDTH = 1080
+    private const val MAX_CANVAS_HEIGHT = 12000
+    private const val HORIZONTAL_PADDING = 72
+    private const val CONTENT_WIDTH = CANVAS_WIDTH - HORIZONTAL_PADDING * 2
+    private const val FIRST_LINE_INDENT_PX = 52
+    private const val PARAGRAPH_INDENT_PREFIX = "    "
+
+    fun buildFormattedShareText(item: EventWithCategory): String {
+        val ev = item.event
+        val sb = StringBuilder()
+        sb.appendLine(ev.title.trim())
+        sb.append(VietnameseDateTimeUtils.formatFullDateVi(ev.eventDate))
+        if (!ev.eventTime.isNullOrBlank()) {
+            sb.append(" • ${ev.eventTime}")
+        }
+        item.category?.let { sb.append(" • ${it.name}") }
+        sb.appendLine()
+        sb.appendLine("──────── ✦ ────────")
+
+        if (ev.description.isNotBlank()) {
+            sb.appendLine()
+            val blocks = MementoRichText.parseBlocks(ev.description)
+            blocks.forEachIndexed { idx, block ->
+                if (idx > 0) sb.appendLine()
+                when (block) {
+                    is RichTextBlock.Heading -> {
+                        val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                        sb.appendLine(text.uppercase())
+                    }
+                    is RichTextBlock.Quote -> {
+                        val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                        sb.appendLine("❝ $text ❞")
+                    }
+                    is RichTextBlock.Bullet -> {
+                        val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                        sb.appendLine("• $text")
+                    }
+                    is RichTextBlock.Divider -> {
+                        sb.appendLine("───── ✦ ─────")
+                    }
+                    is RichTextBlock.InlineImage -> {
+                        if (block.caption.isNotBlank()) {
+                            sb.appendLine("[Ảnh ${block.oneBasedIndex}: ${block.caption}]")
+                        } else {
+                            sb.appendLine("[Ảnh ${block.oneBasedIndex}]")
+                        }
+                    }
+                    is RichTextBlock.Paragraph -> {
+                        val lines = block.text.split('\n')
+                            .map { MementoRichText.parseInlineAnnotatedString(it).text.trim() }
+                            .filter { it.isNotEmpty() }
+                        lines.forEach { line ->
+                            sb.appendLine("$PARAGRAPH_INDENT_PREFIX$line")
+                        }
+                    }
+                }
+            }
+        }
+        sb.appendLine()
+        sb.append("— ✦ MEMENTO ✦ —")
+        return sb.toString().trim()
+    }
+
+    fun copyFormattedTextToClipboard(context: Context, text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        clipboard.setPrimaryClip(ClipData.newPlainText("MEMENTO", text))
+    }
+
+    fun sharePlainTextOnly(
+        context: Context,
+        item: EventWithCategory,
+        onSuppressNextAutoLock: () -> Unit
+    ) {
+        val text = buildFormattedShareText(item)
+        copyFormattedTextToClipboard(context, text)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, item.event.title)
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        onSuppressNextAutoLock()
+        try {
+            context.startActivity(Intent.createChooser(intent, "Chia sẻ bài viết"))
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
+
+    suspend fun shareTextAndPhotosForFacebook(
+        context: Context,
+        item: EventWithCategory,
+        onSuppressNextAutoLock: () -> Unit
+    ): Boolean {
+        val text = buildFormattedShareText(item)
+        copyFormattedTextToClipboard(context, text)
+
+        val photoFiles = withContext(Dispatchers.IO) {
+            item.event.attachments
+                .map { File(it) }
+                .filter { it.exists() && it.isFile }
+        }
+
+        if (photoFiles.isEmpty()) {
+            sharePlainTextOnly(context, item, onSuppressNextAutoLock)
+            return false
+        }
+
+        val authority = "${context.packageName}.fileprovider"
+        val uris = ArrayList<Uri>(photoFiles.size)
+        for (file in photoFiles) {
+            runCatching {
+                FileProvider.getUriForFile(context, authority, file)
+            }.getOrNull()?.let { uris.add(it) }
+        }
+
+        if (uris.isEmpty()) {
+            sharePlainTextOnly(context, item, onSuppressNextAutoLock)
+            return false
+        }
+
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "image/*"
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                putExtra(Intent.EXTRA_TEXT, text)
+                putExtra(Intent.EXTRA_SUBJECT, item.event.title)
+                clipData = ClipData.newUri(context.contentResolver, item.event.title, uris.first())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "image/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                putExtra(Intent.EXTRA_TEXT, text)
+                putExtra(Intent.EXTRA_SUBJECT, item.event.title)
+                val clip = ClipData.newUri(context.contentResolver, item.event.title, uris.first())
+                for (i in 1 until uris.size) {
+                    clip.addItem(ClipData.Item(uris[i]))
+                }
+                clipData = clip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+
+        onSuppressNextAutoLock()
+        try {
+            context.startActivity(Intent.createChooser(intent, "Chia sẻ nội dung & ảnh"))
+        } catch (_: ActivityNotFoundException) {
+        }
+        return true
+    }
+
+    suspend fun exportAndShareArticleImage(
+        context: Context,
+        item: EventWithCategory,
+        backgroundColor: Int,
+        textColor: Int,
+        mutedColor: Int,
+        primaryColor: Int,
+        outlineColor: Int,
+        quoteBgColor: Int,
+        onSuppressNextAutoLock: () -> Unit
+    ): Boolean {
+        val text = buildFormattedShareText(item)
+        copyFormattedTextToClipboard(context, text)
+
+        val imageFile = withContext(Dispatchers.IO) {
+            runCatching {
+                renderArticleToImageFile(
+                    context = context,
+                    item = item,
+                    backgroundColor = backgroundColor,
+                    textColor = textColor,
+                    mutedColor = mutedColor,
+                    primaryColor = primaryColor,
+                    outlineColor = outlineColor,
+                    quoteBgColor = quoteBgColor
+                )
+            }.getOrNull()
+        } ?: return false
+
+        val authority = "${context.packageName}.fileprovider"
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, authority, imageFile)
+        }.getOrNull() ?: return false
+
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, item.event.title)
+            putExtra(Intent.EXTRA_TEXT, item.event.title)
+            clipData = ClipData.newUri(context.contentResolver, item.event.title, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        onSuppressNextAutoLock()
+        try {
+            context.startActivity(Intent.createChooser(intent, "Chia sẻ ảnh bài viết"))
+        } catch (_: ActivityNotFoundException) {
+            return false
+        }
+        return true
+    }
+
+    private sealed class DrawOp(val height: Int) {
+        class LayoutOp(
+            val layout: StaticLayout,
+            val xOffset: Float,
+            val drawQuoteBar: Boolean = false,
+            val quoteBgColor: Int = 0,
+            val quoteBarColor: Int = 0,
+            val quotePaddingV: Int = 0,
+            val drawBulletDot: Boolean = false,
+            val bulletColor: Int = 0,
+            height: Int
+        ) : DrawOp(height)
+
+        class DividerOp(
+            val color: Int,
+            val accentColor: Int,
+            val textPaint: TextPaint,
+            height: Int
+        ) : DrawOp(height)
+
+        class ImageOp(
+            val bitmap: Bitmap,
+            val captionLayout: StaticLayout?,
+            val outlineColor: Int,
+            height: Int
+        ) : DrawOp(height)
+
+        class SpacerOp(height: Int) : DrawOp(height)
+    }
+
+    private fun renderArticleToImageFile(
+        context: Context,
+        item: EventWithCategory,
+        backgroundColor: Int,
+        textColor: Int,
+        mutedColor: Int,
+        primaryColor: Int,
+        outlineColor: Int,
+        quoteBgColor: Int
+    ): File {
+        val loraBase = runCatching { ResourcesCompat.getFont(context, R.font.lora) }.getOrNull() ?: Typeface.SERIF
+        val loraBold = Typeface.create(loraBase, Typeface.BOLD)
+        val loraItalic = Typeface.create(loraBase, Typeface.ITALIC)
+        val sansBase = runCatching { ResourcesCompat.getFont(context, R.font.be_vietnam_pro) }.getOrNull() ?: Typeface.SANS_SERIF
+        val sansSemi = Typeface.create(sansBase, Typeface.BOLD)
+
+        val brandPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = sansSemi
+            textSize = 26f
+            color = primaryColor
+            letterSpacing = 0.14f
+        }
+        val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = sansBase
+            textSize = 25f
+            color = mutedColor
+        }
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = loraBold
+            textSize = 48f
+            color = textColor
+        }
+        val headingPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = loraBold
+            textSize = 36f
+            color = textColor
+        }
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = loraBase
+            textSize = 32f
+            color = textColor
+        }
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = loraItalic
+            textSize = 31f
+            color = textColor
+        }
+        val captionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = loraItalic
+            textSize = 24f
+            color = mutedColor
+        }
+        val ornamentPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = loraBase
+            textSize = 26f
+            color = primaryColor
+            alpha = 180
+        }
+
+        val ops = mutableListOf<DrawOp>()
+        var totalHeight = 68
+
+        fun addOp(op: DrawOp) {
+            if (totalHeight + op.height <= MAX_CANVAS_HEIGHT) {
+                ops.add(op)
+                totalHeight += op.height
+            }
+        }
+
+        // Brand Header
+        val brandLayout = buildStaticLayout("MEMENTO", brandPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
+        addOp(DrawOp.LayoutOp(brandLayout, HORIZONTAL_PADDING.toFloat(), height = brandLayout.height + 10))
+
+        // Date + Category meta line
+        val metaText = buildString {
+            append(VietnameseDateTimeUtils.formatFullDateVi(item.event.eventDate))
+            if (!item.event.eventTime.isNullOrBlank()) append(" • ${item.event.eventTime}")
+            item.category?.let { append(" • ${it.name}") }
+        }
+        val metaLayout = buildStaticLayout(metaText, metaPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
+        addOp(DrawOp.LayoutOp(metaLayout, HORIZONTAL_PADDING.toFloat(), height = metaLayout.height + 24))
+
+        // Title
+        val titleLayout = buildStaticLayout(item.event.title.trim(), titlePaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
+        addOp(DrawOp.LayoutOp(titleLayout, HORIZONTAL_PADDING.toFloat(), height = titleLayout.height + 24))
+
+        // Chapter rule
+        addOp(DrawOp.DividerOp(outlineColor, primaryColor, ornamentPaint, 40))
+
+        val blocks = MementoRichText.parseBlocks(item.event.description)
+        val inlineIndices = mutableSetOf<Int>()
+        val decodedBitmaps = mutableListOf<Bitmap>()
+
+        for (block in blocks) {
+            when (block) {
+                is RichTextBlock.Heading -> {
+                    addOp(DrawOp.SpacerOp(16))
+                    val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                    val layout = buildStaticLayout(text, headingPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
+                    addOp(DrawOp.LayoutOp(layout, HORIZONTAL_PADDING.toFloat(), height = layout.height + 14))
+                }
+                is RichTextBlock.Quote -> {
+                    val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                    val quoteWidth = CONTENT_WIDTH - 56
+                    val layout = buildStaticLayout(text, quotePaint, quoteWidth, Layout.Alignment.ALIGN_NORMAL, justify = false)
+                    val padV = 22
+                    addOp(
+                        DrawOp.LayoutOp(
+                            layout = layout,
+                            xOffset = (HORIZONTAL_PADDING + 34).toFloat(),
+                            drawQuoteBar = true,
+                            quoteBgColor = quoteBgColor,
+                            quoteBarColor = primaryColor,
+                            quotePaddingV = padV,
+                            height = layout.height + padV * 2 + 18
+                        )
+                    )
+                }
+                is RichTextBlock.Bullet -> {
+                    val text = MementoRichText.parseInlineAnnotatedString(block.text).text.trim()
+                    val layout = buildStaticLayout(text, bodyPaint, CONTENT_WIDTH - 40, Layout.Alignment.ALIGN_NORMAL, justify = true)
+                    addOp(
+                        DrawOp.LayoutOp(
+                            layout = layout,
+                            xOffset = (HORIZONTAL_PADDING + 34).toFloat(),
+                            drawBulletDot = true,
+                            bulletColor = primaryColor,
+                            height = layout.height + 14
+                        )
+                    )
+                }
+                is RichTextBlock.Divider -> {
+                    addOp(DrawOp.DividerOp(outlineColor, primaryColor, ornamentPaint, 56))
+                }
+                is RichTextBlock.InlineImage -> {
+                    inlineIndices.add(block.oneBasedIndex)
+                    val path = item.event.attachments.getOrNull(block.oneBasedIndex - 1)
+                    val bmp = path?.let { decodeSampledBitmap(it, CONTENT_WIDTH, 900) }
+                    if (bmp != null) {
+                        decodedBitmaps.add(bmp)
+                        val captionLayout = if (block.caption.isNotBlank()) {
+                            buildStaticLayout(block.caption, captionPaint, CONTENT_WIDTH - 40, Layout.Alignment.ALIGN_CENTER, justify = false)
+                        } else null
+                        val opHeight = bmp.height + (captionLayout?.let { it.height + 14 } ?: 0) + 34
+                        addOp(DrawOp.ImageOp(bmp, captionLayout, outlineColor, opHeight))
+                    }
+                }
+                is RichTextBlock.Paragraph -> {
+                    val subLines = block.text.split('\n')
+                        .map { MementoRichText.parseInlineAnnotatedString(it).text.trim() }
+                        .filter { it.isNotEmpty() }
+                    subLines.forEach { para ->
+                        val spanned = SpannableStringBuilder(para).apply {
+                            setSpan(
+                                LeadingMarginSpan.Standard(FIRST_LINE_INDENT_PX, 0),
+                                0,
+                                length,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                        val layout = buildStaticLayout(spanned, bodyPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = true)
+                        addOp(DrawOp.LayoutOp(layout, HORIZONTAL_PADDING.toFloat(), height = layout.height + 18))
+                    }
+                    addOp(DrawOp.SpacerOp(8))
+                }
+            }
+        }
+
+        // Render any remaining photos that weren't placed inline
+        item.event.attachments.forEachIndexed { idx, path ->
+            val oneBased = idx + 1
+            if (oneBased !in inlineIndices) {
+                val bmp = decodeSampledBitmap(path, CONTENT_WIDTH, 760)
+                if (bmp != null) {
+                    decodedBitmaps.add(bmp)
+                    addOp(DrawOp.ImageOp(bmp, null, outlineColor, bmp.height + 28))
+                }
+            }
+        }
+
+        // Closing Ornament
+        val footerLayout = buildStaticLayout("—  ✦  —", ornamentPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_CENTER, justify = false)
+        addOp(DrawOp.SpacerOp(16))
+        addOp(DrawOp.LayoutOp(footerLayout, HORIZONTAL_PADDING.toFloat(), height = footerLayout.height + 64))
+
+        val finalHeight = totalHeight.coerceIn(420, MAX_CANVAS_HEIGHT)
+        val bitmap = Bitmap.createBitmap(CANVAS_WIDTH, finalHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(backgroundColor)
+
+        val rectPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
+        var cursorY = 68f
+
+        for (op in ops) {
+            when (op) {
+                is DrawOp.SpacerOp -> cursorY += op.height
+                is DrawOp.DividerOp -> {
+                    val midY = cursorY + op.height / 2f
+                    val centerX = CANVAS_WIDTH / 2f
+                    linePaint.color = op.color
+                    canvas.drawLine(HORIZONTAL_PADDING + 70f, midY, centerX - 36f, midY, linePaint)
+                    canvas.drawLine(centerX + 36f, midY, CANVAS_WIDTH - HORIZONTAL_PADDING - 70f, midY, linePaint)
+                    val sym = "✦"
+                    val symWidth = op.textPaint.measureText(sym)
+                    val symY = midY - (op.textPaint.descent() + op.textPaint.ascent()) / 2f
+                    canvas.drawText(sym, centerX - symWidth / 2f, symY, op.textPaint)
+                    cursorY += op.height
+                }
+                is DrawOp.LayoutOp -> {
+                    if (op.drawQuoteBar) {
+                        val rect = RectF(
+                            HORIZONTAL_PADDING.toFloat(),
+                            cursorY,
+                            (CANVAS_WIDTH - HORIZONTAL_PADDING).toFloat(),
+                            cursorY + op.layout.height + op.quotePaddingV * 2
+                        )
+                        rectPaint.color = op.quoteBgColor
+                        canvas.drawRoundRect(rect, 18f, 18f, rectPaint)
+                        rectPaint.color = op.quoteBarColor
+                        canvas.drawRoundRect(
+                            RectF(rect.left, rect.top, rect.left + 8f, rect.bottom),
+                            4f,
+                            4f,
+                            rectPaint
+                        )
+                        canvas.save()
+                        canvas.translate(op.xOffset, cursorY + op.quotePaddingV)
+                        op.layout.draw(canvas)
+                        canvas.restore()
+                    } else {
+                        if (op.drawBulletDot) {
+                            rectPaint.color = op.bulletColor
+                            canvas.drawCircle(
+                                HORIZONTAL_PADDING + 12f,
+                                cursorY + 20f,
+                                6f,
+                                rectPaint
+                            )
+                        }
+                        canvas.save()
+                        canvas.translate(op.xOffset, cursorY)
+                        op.layout.draw(canvas)
+                        canvas.restore()
+                    }
+                    cursorY += op.height
+                }
+                is DrawOp.ImageOp -> {
+                    val left = (CANVAS_WIDTH - op.bitmap.width) / 2f
+                    val top = cursorY + 8f
+                    val rect = RectF(left, top, left + op.bitmap.width, top + op.bitmap.height)
+                    val clipPath = Path().apply { addRoundRect(rect, 22f, 22f, Path.Direction.CW) }
+                    canvas.save()
+                    canvas.clipPath(clipPath)
+                    canvas.drawBitmap(op.bitmap, left, top, null)
+                    canvas.restore()
+
+                    rectPaint.style = Paint.Style.STROKE
+                    rectPaint.strokeWidth = 2f
+                    rectPaint.color = op.outlineColor
+                    canvas.drawRoundRect(rect, 22f, 22f, rectPaint)
+                    rectPaint.style = Paint.Style.FILL
+
+                    var imgBottom = top + op.bitmap.height
+                    if (op.captionLayout != null) {
+                        imgBottom += 10f
+                        canvas.save()
+                        canvas.translate((HORIZONTAL_PADDING + 20).toFloat(), imgBottom)
+                        op.captionLayout.draw(canvas)
+                        canvas.restore()
+                    }
+                    cursorY += op.height
+                }
+            }
+        }
+
+        decodedBitmaps.forEach { it.recycle() }
+
+        val dir = File(context.cacheDir, SHARE_CACHE_DIR).apply { mkdirs() }
+        // Clean stale share images older than 24 hours
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        dir.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+
+        val outFile = File(dir, "memento_article_${item.event.id}_${System.currentTimeMillis()}.png")
+        FileOutputStream(outFile).use { stream ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 95, stream)
+        }
+        bitmap.recycle()
+        return outFile
+    }
+
+    private fun decodeSampledBitmap(path: String, maxWidth: Int, maxHeight: Int): Bitmap? {
+        val file = File(path)
+        if (!file.exists() || !file.isFile) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxWidth && bounds.outHeight / (sample * 2) >= maxHeight) {
+            sample *= 2
+        }
+        val decoded = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply { inSampleSize = sample }
+        ) ?: return null
+
+        val scale = minOf(
+            maxWidth.toFloat() / decoded.width.toFloat(),
+            maxHeight.toFloat() / decoded.height.toFloat(),
+            1.2f
+        )
+        val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+        return if (targetW != decoded.width || targetH != decoded.height) {
+            val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+            if (scaled != decoded) decoded.recycle()
+            scaled
+        } else {
+            decoded
+        }
+    }
+
+    private fun buildStaticLayout(
+        text: CharSequence,
+        paint: TextPaint,
+        width: Int,
+        alignment: Layout.Alignment,
+        justify: Boolean
+    ): StaticLayout {
+        val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(10))
+            .setAlignment(alignment)
+            .setLineSpacing(10f, 1.0f)
+            .setIncludePad(false)
+        if (justify && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setJustificationMode(LineBreaker.JUSTIFICATION_MODE_INTER_WORD)
+        }
+        return builder.build()
+    }
+}
