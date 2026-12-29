@@ -96,4 +96,12 @@ class ExampleRobolectricTest {
     collectorJob.cancel()
     backupFile.delete()
   }
+
+  @Test
+  fun `main activity launches and fonts load without crash`() {
+    val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+    val activity = controller.get()
+    assertTrue(activity.window != null)
+    controller.pause().stop().destroy()
+  }
 }

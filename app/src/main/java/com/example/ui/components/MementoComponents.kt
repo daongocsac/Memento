@@ -15,7 +15,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -61,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -639,40 +639,59 @@ private fun JustifiedPreviewWithLeftLastLine(
     modifier: Modifier = Modifier
 ) {
     val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
+    var availableWidthPx by remember { mutableIntStateOf(0) }
 
-    BoxWithConstraints(modifier = modifier) {
-        val maxWidthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
-        val measureResult = remember(text, style, maxWidthPx, maxLines) {
-            textMeasurer.measure(
-                text = AnnotatedString(text),
-                style = style,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = maxLines,
-                constraints = Constraints(maxWidth = maxWidthPx)
-            )
+    val measureResult = remember(text, style, availableWidthPx, maxLines) {
+        if (availableWidthPx <= 0 || text.isEmpty() || maxLines <= 0) {
+            null
+        } else {
+            runCatching {
+                textMeasurer.measure(
+                    text = AnnotatedString(text),
+                    style = style,
+                    overflow = TextOverflow.Ellipsis,
+                    maxLines = maxLines,
+                    constraints = Constraints(maxWidth = availableWidthPx)
+                )
+            }.getOrNull()
         }
-        LaunchedEffect(measureResult.hasVisualOverflow) {
+    }
+
+    LaunchedEffect(measureResult?.hasVisualOverflow) {
+        if (measureResult != null) {
             onHasOverflow(measureResult.hasVisualOverflow)
         }
+    }
 
-        if (measureResult.lineCount <= 1) {
+    Column(
+        modifier = modifier.onSizeChanged { size ->
+            if (size.width > 0 && size.width != availableWidthPx) {
+                availableWidthPx = size.width
+            }
+        }
+    ) {
+        if (measureResult == null || measureResult.lineCount <= 1) {
             Text(
                 text = text,
                 style = style,
                 color = color,
                 textAlign = TextAlign.Start,
-                maxLines = 1,
+                maxLines = maxLines.coerceAtLeast(1),
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { layoutResult ->
+                    if (measureResult == null) {
+                        onHasOverflow(layoutResult.hasVisualOverflow)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
         } else {
             val lineEntries = remember(measureResult, text) {
-                val lastIdx = measureResult.lineCount - 1
+                val lastIdx = (measureResult.lineCount - 1).coerceAtLeast(0)
                 (0 until lastIdx).map { lineIdx ->
-                    val start = measureResult.getLineStart(lineIdx)
-                    val endVisible = measureResult.getLineEnd(lineIdx, visibleEnd = true)
-                    val endFull = measureResult.getLineEnd(lineIdx, visibleEnd = false)
+                    val start = measureResult.getLineStart(lineIdx).coerceIn(0, text.length)
+                    val endVisible = measureResult.getLineEnd(lineIdx, visibleEnd = true).coerceIn(start, text.length)
+                    val endFull = measureResult.getLineEnd(lineIdx, visibleEnd = false).coerceIn(start, text.length)
                     val lineSlice = text.substring(start, endVisible).trim()
                     val isHardBreak = endFull > start && text.getOrNull(endFull - 1) == '\n'
                     val words = if (isHardBreak) {
@@ -683,49 +702,48 @@ private fun JustifiedPreviewWithLeftLastLine(
                     Triple(lineSlice, isHardBreak, words)
                 }
             }
-            val lastIdx = measureResult.lineCount - 1
-            Column(modifier = Modifier.fillMaxWidth()) {
-                lineEntries.forEach { (lineSlice, isHardBreak, words) ->
-                    if (!isHardBreak && words.size >= 2) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            words.forEach { word ->
-                                Text(
-                                    text = word,
-                                    style = style,
-                                    color = color,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+            val lastIdx = (measureResult.lineCount - 1).coerceAtLeast(0)
+            val lastStart = measureResult.getLineStart(lastIdx).coerceIn(0, text.length)
+            val remaining = text.substring(lastStart).trimStart().replace('\n', ' ')
+
+            lineEntries.forEach { (lineSlice, isHardBreak, words) ->
+                if (!isHardBreak && words.size >= 2) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        words.forEach { word ->
+                            Text(
+                                text = word,
+                                style = style,
+                                color = color,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                    } else {
-                        Text(
-                            text = lineSlice,
-                            style = style,
-                            color = color,
-                            textAlign = TextAlign.Start,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
+                } else {
+                    Text(
+                        text = lineSlice,
+                        style = style,
+                        color = color,
+                        textAlign = TextAlign.Start,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                val lastStart = measureResult.getLineStart(lastIdx)
-                val remaining = text.substring(lastStart).trimStart().replace('\n', ' ')
-                Text(
-                    text = remaining,
-                    style = style,
-                    color = color,
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
+            Text(
+                text = remaining,
+                style = style,
+                color = color,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
