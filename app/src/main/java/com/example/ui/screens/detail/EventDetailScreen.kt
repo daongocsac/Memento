@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -125,7 +126,8 @@ fun EventDetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showReaderSettings by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
-    var isExportingShareImage by remember { mutableStateOf(false) }
+    var exportingShareMode by remember { mutableIntStateOf(0) } // 0 = idle, 1 = carousel, 2 = single image
+    val isExportingShareImage = exportingShareMode != 0
     var previewPhotoIndex by remember { mutableIntStateOf(-1) }
     var isSavingPhotos by remember { mutableStateOf(false) }
     var pendingSinglePhoto by remember { mutableStateOf<File?>(null) }
@@ -872,9 +874,46 @@ fun EventDetailScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Do Facebook chặn tự điền chữ khi gửi kèm ảnh, chế độ đầu tiên sẽ tự chép sẵn nội dung đã giữ định dạng để bạn bấm Dán ngay khi đăng bài.",
+                    text = "Xuất bộ ảnh 4:5 giúp giữ nguyên tiêu đề, chữ màu, thụt đầu dòng và ảnh chèn giữa đoạn khi đăng Facebook. Ứng dụng tự chép sẵn tiêu đề để bạn dán nhanh.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                ShareOptionTile(
+                    icon = Icons.Rounded.AutoStories,
+                    title = if (exportingShareMode == 1) {
+                        "Đang xuất bộ ảnh nhiều trang..."
+                    } else {
+                        "Xuất bộ ảnh nhiều trang (tối ưu Facebook)"
+                    },
+                    subtitle = "Tự chia thành các trang sách 4:5 sắc nét, giữ nguyên ảnh xen giữa đoạn & đánh số trang",
+                    enabled = !isExportingShareImage,
+                    testTag = "share_option_article_carousel",
+                    onClick = {
+                        exportingShareMode = 1
+                        coroutineScope.launch {
+                            val pageCount = ShareArticleHelper.exportAndShareArticleCarousel(
+                                context = context,
+                                item = shareItem,
+                                backgroundColor = bgArgb,
+                                textColor = textArgb,
+                                mutedColor = mutedArgb,
+                                primaryColor = primaryArgb,
+                                outlineColor = outlineArgb,
+                                quoteBgColor = quoteBgArgb,
+                                onSuppressNextAutoLock = onSuppressNextAutoLock
+                            )
+                            exportingShareMode = 0
+                            showShareSheet = false
+                            if (pageCount > 0) {
+                                snackbarHostState.showSnackbar(
+                                    "Đã tạo $pageCount trang ảnh (4:5). Đã chép sẵn tiêu đề để dán lên Facebook!"
+                                )
+                            } else {
+                                snackbarHostState.showSnackbar("Không thể xuất bộ ảnh bài viết. Hãy thử lại.")
+                            }
+                        }
+                    }
                 )
 
                 ShareOptionTile(
@@ -908,12 +947,12 @@ fun EventDetailScreen(
 
                 ShareOptionTile(
                     icon = Icons.Rounded.Image,
-                    title = if (isExportingShareImage) "Đang xuất ảnh bài viết..." else "Xuất nguyên bài thành ảnh đẹp",
+                    title = if (exportingShareMode == 2) "Đang xuất ảnh dài..." else "Xuất nguyên bài thành 1 ảnh dài",
                     subtitle = "Giữ y nguyên tiêu đề, thụt đầu dòng, trích dẫn và ảnh chèn giữa các đoạn",
                     enabled = !isExportingShareImage,
                     testTag = "share_option_article_image",
                     onClick = {
-                        isExportingShareImage = true
+                        exportingShareMode = 2
                         coroutineScope.launch {
                             val ok = ShareArticleHelper.exportAndShareArticleImage(
                                 context = context,
@@ -926,7 +965,7 @@ fun EventDetailScreen(
                                 quoteBgColor = quoteBgArgb,
                                 onSuppressNextAutoLock = onSuppressNextAutoLock
                             )
-                            isExportingShareImage = false
+                            exportingShareMode = 0
                             showShareSheet = false
                             if (!ok) {
                                 snackbarHostState.showSnackbar("Không thể xuất ảnh bài viết. Hãy thử chia sẻ dạng văn bản.")

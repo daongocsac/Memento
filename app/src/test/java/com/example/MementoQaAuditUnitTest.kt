@@ -452,4 +452,71 @@ class MementoQaAuditUnitTest {
         )
         assertEquals("Chữ nổi bật", cleared.text)
     }
+
+    @Test
+    fun test10_shareArticleHelper_carouselPaginationAndCaption() {
+        // Multi-page split with leading/trailing spacers trimmed cleanly
+        val heights = listOf(20, 400, 30, 500, 20, 600, 40, 300, 25)
+        val isSpacer = listOf(true, false, true, false, true, false, true, false, true)
+        val pages = com.example.util.ShareArticleHelper.paginateDrawOpHeights(
+            heights = heights,
+            isSpacer = isSpacer,
+            firstPageMaxHeight = 500,
+            nextPageMaxHeight = 1000
+        )
+        assertEquals(3, pages.size)
+        // Page 1 skips leading spacer (0) and trailing spacer (2)
+        assertEquals(1..1, pages[0])
+        // Page 2 skips leading spacer (2) -> item 3 (500) + spacer 4 (20) = 520 <= 1000; item 5 (600) moves to page 3
+        assertEquals(3..3, pages[1])
+        // Page 3 gets item 5 (600) + spacer 6 (40) + item 7 (300) = 940 <= 1000; trailing spacer (8) dropped
+        assertEquals(5..7, pages[2])
+
+        // Respects MAX_CAROUSEL_PAGES cap
+        val capped = com.example.util.ShareArticleHelper.paginateDrawOpHeights(
+            heights = List(25) { 800 },
+            isSpacer = List(25) { false },
+            firstPageMaxHeight = 800,
+            nextPageMaxHeight = 800
+        )
+        assertEquals(com.example.util.ShareArticleHelper.MAX_CAROUSEL_PAGES, capped.size)
+
+        // All-spacer or empty returns empty list
+        assertTrue(
+            com.example.util.ShareArticleHelper.paginateDrawOpHeights(
+                heights = listOf(10, 20),
+                isSpacer = listOf(true, true),
+                firstPageMaxHeight = 500,
+                nextPageMaxHeight = 500
+            ).isEmpty()
+        )
+
+        // Short caption contains clean title, time, and category without raw markdown tags
+        val item = com.example.data.local.EventWithCategory(
+            event = com.example.data.local.EventEntity(
+                id = 7L,
+                title = "**Chuyến đi** [mau:red]Đà Lạt[/mau]",
+                description = "Nội dung dài có nhiều đoạn...",
+                eventDate = VietnameseDateTimeUtils.dateToUtcMidnightMillis(2026, 12, 20),
+                eventTime = "08:30",
+                categoryId = 3L,
+                importance = ImportanceLevel.NORMAL,
+                attachments = emptyList(),
+                createdAt = 1L,
+                updatedAt = 1L
+            ),
+            category = com.example.data.local.CategoryEntity(
+                id = 3L,
+                name = "Du lịch",
+                icon = "trip",
+                color = 0xFF0369A1
+            )
+        )
+        val caption = com.example.util.ShareArticleHelper.buildShortCarouselCaption(item)
+        assertTrue(caption.startsWith("Chuyến đi Đà Lạt\n"))
+        assertTrue(caption.contains("08:30"))
+        assertTrue(caption.contains("Du lịch"))
+        assertFalse(caption.contains("[mau:"))
+        assertFalse(caption.contains("**"))
+    }
 }
