@@ -11,6 +11,7 @@ import com.example.data.preferences.MementoPreferences
 import com.example.data.repository.MementoRepository
 import com.example.data.storage.BackupRestoreManager
 import com.example.data.storage.MediaStorageManager
+import com.example.editorial.PublicationManager
 import com.example.security.AppLockController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ class AppContainer(application: Application) {
     val preferences: MementoPreferences = MementoPreferences(application)
     val appLockController: AppLockController = AppLockController()
     val monthlyBackupScheduler: MonthlyBackupScheduler = MonthlyBackupScheduler(application)
+    val publicationManager: PublicationManager = PublicationManager(application)
     val repository: MementoRepository = MementoRepository(
         eventDaoProvider = { databaseProvider().eventDao() },
         categoryDaoProvider = { databaseProvider().categoryDao() },

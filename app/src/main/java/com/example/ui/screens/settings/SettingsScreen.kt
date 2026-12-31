@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.ScreenshotMonitor
@@ -77,6 +78,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenCategoryManagement: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onOpenPublicationLibrary: () -> Unit = {},
     onLockAppNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -169,6 +171,20 @@ fun SettingsScreen(
                             onClick = onOpenBackupRestore,
                             highlightIcon = true,
                             testTag = "settings_backup_restore_row"
+                        )
+
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+
+                        SettingsActionRow(
+                            icon = Icons.Rounded.MenuBook,
+                            title = "Tạp chí đã lưu",
+                            subtitle = "Xem lại, chỉnh sửa và xuất PNG / JPEG / PDF các ấn phẩm đã thiết kế",
+                            onClick = onOpenPublicationLibrary,
+                            testTag = "settings_publication_library_row"
                         )
                     }
                 }

@@ -58,6 +58,9 @@ import com.example.ui.screens.calendar.CalendarScreen
 import com.example.ui.screens.calendar.CalendarViewModel
 import com.example.ui.screens.detail.EventDetailScreen
 import com.example.ui.screens.detail.EventDetailViewModel
+import com.example.ui.screens.editorial.EditorialStudioScreen
+import com.example.ui.screens.editorial.EditorialStudioViewModel
+import com.example.ui.screens.editorial.PublicationLibraryScreen
 import com.example.ui.screens.editor.EventEditorScreen
 import com.example.ui.screens.editor.EventEditorViewModel
 import com.example.ui.screens.journal.JournalScreen
@@ -77,8 +80,15 @@ object MementoRoutes {
     const val BACKUP_RESTORE = "backup_restore"
     const val EVENT_DETAIL = "event_detail/{eventId}"
     const val EVENT_EDITOR = "event_editor?eventId={eventId}&initialDate={initialDate}"
+    const val EDITORIAL_STUDIO = "editorial_studio/{eventId}?projectId={projectId}"
+    const val PUBLICATION_LIBRARY = "publication_library"
 
     fun eventDetail(eventId: Long): String = "event_detail/$eventId"
+
+    fun editorialStudio(eventId: Long, projectId: String? = null): String {
+        val pid = projectId.orEmpty()
+        return "editorial_studio/$eventId?projectId=$pid"
+    }
 
     fun eventEditor(eventId: Long? = null, initialDateMillis: Long? = null): String {
         val eid = eventId ?: -1L
@@ -320,6 +330,9 @@ fun MementoAppShell(
                             onOpenBackupRestore = {
                                 navController.navigate(MementoRoutes.BACKUP_RESTORE)
                             },
+                            onOpenPublicationLibrary = {
+                                navController.navigate(MementoRoutes.PUBLICATION_LIBRARY)
+                            },
                             onLockAppNow = onLockAppNow
                         )
                     }
@@ -375,6 +388,48 @@ fun MementoAppShell(
                             onNavigateBack = { navController.popBackStack() },
                             onEditClick = { id ->
                                 navController.navigate(MementoRoutes.eventEditor(eventId = id))
+                            },
+                            onPublishMagazineClick = { id ->
+                                navController.navigate(MementoRoutes.editorialStudio(eventId = id))
+                            }
+                        )
+                    }
+
+                    composable(
+                        route = MementoRoutes.EDITORIAL_STUDIO,
+                        arguments = listOf(
+                            navArgument("eventId") { type = NavType.LongType },
+                            navArgument("projectId") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+                        val eventId = backStackEntry.arguments?.getLong("eventId") ?: -1L
+                        val rawPid = backStackEntry.arguments?.getString("projectId").orEmpty()
+                        val vm: EditorialStudioViewModel = viewModel(
+                            factory = EditorialStudioViewModel.Factory(
+                                appContext = context,
+                                repository = appContainer.repository,
+                                publicationManager = appContainer.publicationManager,
+                                eventId = eventId,
+                                projectId = rawPid.takeIf { it.isNotBlank() }
+                            )
+                        )
+                        EditorialStudioScreen(
+                            viewModel = vm,
+                            onSuppressNextAutoLock = onSuppressNextAutoLock,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable(MementoRoutes.PUBLICATION_LIBRARY) {
+                        PublicationLibraryScreen(
+                            publicationManager = appContainer.publicationManager,
+                            onNavigateBack = { navController.popBackStack() },
+                            onOpenProject = { eventId, projectId ->
+                                navController.navigate(MementoRoutes.editorialStudio(eventId, projectId))
                             }
                         )
                     }

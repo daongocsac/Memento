@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
@@ -117,7 +118,8 @@ fun EventDetailScreen(
     viewModel: EventDetailViewModel,
     onSuppressNextAutoLock: () -> Unit = {},
     onNavigateBack: () -> Unit,
-    onEditClick: (Long) -> Unit
+    onEditClick: (Long) -> Unit,
+    onPublishMagazineClick: (Long) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -238,6 +240,18 @@ fun EventDetailScreen(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
+                            )
+                        }
+                        IconButton(
+                            onClick = { onPublishMagazineClick(item.event.id) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("detail_publish_magazine_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MenuBook,
+                                contentDescription = "Xuất bản tạp chí",
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(
@@ -877,6 +891,18 @@ fun EventDetailScreen(
                     text = "Xuất bộ ảnh tạp chí 4:5 tự động bố trí ảnh lớn, chia cột báo và cân đối chữ tràn đều trên từng trang khi đăng Facebook. Ứng dụng tự chép sẵn tiêu đề để bạn dán nhanh.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                ShareOptionTile(
+                    icon = Icons.Rounded.MenuBook,
+                    title = "Xuất bản tạp chí (Studio 24 phong cách)",
+                    subtitle = "Dàn trang ngoại tuyến, tùy chỉnh bố cục, cắt ảnh & xuất PNG / JPEG / PDF",
+                    enabled = !isExportingShareImage,
+                    testTag = "share_option_editorial_studio",
+                    onClick = {
+                        showShareSheet = false
+                        onPublishMagazineClick(shareItem.event.id)
+                    }
                 )
 
                 ShareOptionTile(
