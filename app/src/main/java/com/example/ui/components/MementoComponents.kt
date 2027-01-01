@@ -148,7 +148,7 @@ fun MementoBrandMark(
     ) {
         androidx.compose.foundation.Image(
             painter = painterResource(id = R.drawable.ic_memento_logo),
-            contentDescription = "Biểu tượng MEMENTO",
+            contentDescription = "Biểu tượng DANSARY",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )

@@ -779,7 +779,7 @@ fun BackupRestoreScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "MEMENTO lưu toàn bộ nhật ký và ảnh ngoại tuyến trên máy. Quyền truy cập thư mục Google Drive, MEGA hoặc bộ nhớ chỉ được cấp thông qua trình chọn tệp hệ thống (SAF); khi bật sao lưu tự động, mật khẩu mã hóa được bảo vệ riêng trong Android Keystore.",
+                                text = "DANSARY lưu toàn bộ nhật ký và ảnh ngoại tuyến trên máy. Quyền truy cập thư mục Google Drive, MEGA hoặc bộ nhớ chỉ được cấp thông qua trình chọn tệp hệ thống (SAF); khi bật sao lưu tự động, mật khẩu mã hóa được bảo vệ riêng trong Android Keystore.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1407,7 +1407,7 @@ private fun MonthlyAutoBackupCard(
                     subfolderDraft = it
                     subfolderError = null
                 },
-                label = { Text("Thư mục con tùy chỉnh (ví dụ: MEMENTO Backups hoặc NhatKy/2026)") },
+                label = { Text("Thư mục con tùy chỉnh (ví dụ: DANSARY Backups hoặc NhatKy/2026)") },
                 placeholder = { Text("Để trống nếu lưu thẳng vào thư mục đã chọn") },
                 singleLine = true,
                 enabled = !uiState.isBusy,

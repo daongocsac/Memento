@@ -25,7 +25,7 @@ import java.io.FileOutputStream
 object ExportEngine {
 
     private const val EXPORT_CACHE_DIR = "shared_articles"
-    private const val GALLERY_ALBUM = "MEMENTO Tap chi"
+    private const val GALLERY_ALBUM = "DANSARY Tap chi"
 
     fun buildSafeBaseName(title: String, eventId: Long): String {
         val cleaned = title.lowercase()
@@ -34,7 +34,7 @@ object ExportEngine {
             .replace(Regex("\\s+"), "_")
             .take(28)
             .ifBlank { "tap_chi_$eventId" }
-        return "memento_${cleaned}_${System.currentTimeMillis()}"
+        return "dansary_${cleaned}_${System.currentTimeMillis()}"
     }
 
     suspend fun exportPagesToCacheImages(

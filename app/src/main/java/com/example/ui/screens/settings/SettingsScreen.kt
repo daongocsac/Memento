@@ -368,7 +368,7 @@ fun SettingsScreen(
                     SettingsGroupCard(title = "Giới thiệu ứng dụng") {
                         SettingsActionRow(
                             icon = Icons.Rounded.Info,
-                            title = "MEMENTO — Every moment has a story",
+                            title = "DANSARY — Every moment has a story",
                             subtitle = "Phiên bản 1.1.0 • Hoạt động 100% ngoại tuyến",
                             onClick = { showAboutDialog = true },
                             testTag = "settings_about_row"
@@ -497,7 +497,7 @@ fun SettingsScreen(
                     MementoBrandMark()
                     Column {
                         Text(
-                            text = "MEMENTO",
+                            text = "DANSARY",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -513,7 +513,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "MEMENTO là không gian riêng tư giúp bạn lưu giữ các sự kiện quan trọng trong công việc, gia đình, học tập và cuộc sống hàng ngày.",
+                        text = "DANSARY là không gian riêng tư giúp bạn lưu giữ các sự kiện quan trọng trong công việc, gia đình, học tập và cuộc sống hàng ngày.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Surface(

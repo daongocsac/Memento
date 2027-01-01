@@ -524,8 +524,8 @@ class MementoCoreUnitTest {
 
         val singleName = com.example.data.storage.PhotoExportHelper.buildExportFileName(pngFile, 1_760_000_000_000L)
         val multiName = com.example.data.storage.PhotoExportHelper.buildExportFileName(jpgFile, 1_760_000_000_000L, index = 2)
-        assertTrue(singleName.startsWith("MEMENTO_") && singleName.endsWith(".png"))
-        assertTrue(multiName.startsWith("MEMENTO_") && multiName.endsWith("_2.jpg"))
+        assertTrue(singleName.startsWith("DANSARY_") && singleName.endsWith(".png"))
+        assertTrue(multiName.startsWith("DANSARY_") && multiName.endsWith("_2.jpg"))
     }
 
     @Test

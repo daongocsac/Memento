@@ -596,7 +596,7 @@ class BackupRestoreManager(
             }
             val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
             if (manifest.optString("archiveFormat") != ARCHIVE_FORMAT_ID) {
-                throw MementoBackupFormatException("Cấu trúc lưu trữ không phải của MEMENTO.")
+                throw MementoBackupFormatException("Cấu trúc lưu trữ không phải của DANSARY.")
             }
             val archiveVersion = manifest.optInt("archiveVersion", -1)
             if (archiveVersion != ARCHIVE_VERSION) {

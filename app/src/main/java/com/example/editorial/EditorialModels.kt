@@ -136,7 +136,7 @@ enum class PageNumberStyle {
     PAGE_PREFIX,     // Trang 1 / 5
     ROMAN_DASH,      // — I —
     CIRCLE_BADGE,    // ( 1 )
-    EDITORIAL_FOLIO  // MEMENTO · 01
+    EDITORIAL_FOLIO  // DANSARY · 01
 }
 
 enum class ImageFrameStyle {
@@ -222,7 +222,7 @@ data class EditorialStylePreset(
     val preferredCoverPlacement: ImagePlacement,
     val pageNumberStyle: PageNumberStyle,
     val preferredCornerRadiusPx: Float = 10f,
-    val mastheadText: String = "MEMENTO",
+    val mastheadText: String = "DANSARY",
     val idealMinPhotos: Int = 0,
     val idealMaxPhotos: Int = 20,
     val favorsLongText: Boolean = false,

@@ -478,7 +478,7 @@ fun EditorialStudioScreen(
                 val article = uiState.article
                 val defaultName = if (article != null) {
                     "${ExportEngine.buildSafeBaseName(article.title, article.eventId)}.pdf"
-                } else "memento_magazine.pdf"
+                } else "dansary_magazine.pdf"
                 pdfSaveLauncher.launch(defaultName)
             },
             onSharePdf = { selectedIndices ->

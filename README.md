@@ -1,6 +1,6 @@
-# MEMENTO — Sổ Nhật Ký Cá Nhân
+# DANSARY — Sổ Nhật Ký Cá Nhân
 
-**MEMENTO** là ứng dụng sổ nhật ký và ghi chép cá nhân dành riêng cho người Việt — hoạt động **hoàn toàn ngoại tuyến (100% offline)**, không cần tài khoản, không gửi dữ liệu lên máy chủ, giúp bạn lưu giữ trọn vẹn mọi kỷ niệm một cách riêng tư và bền lâu.
+**DANSARY** là ứng dụng sổ nhật ký và ghi chép cá nhân dành riêng cho người Việt — hoạt động **hoàn toàn ngoại tuyến (100% offline)**, không cần tài khoản, không gửi dữ liệu lên máy chủ, giúp bạn lưu giữ trọn vẹn mọi kỷ niệm một cách riêng tư và bền lâu.
 
 ## Điểm nổi bật
 

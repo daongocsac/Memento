@@ -106,13 +106,13 @@ object ShareArticleHelper {
             }
         }
         sb.appendLine()
-        sb.append("— ✦ MEMENTO ✦ —")
+        sb.append("— ✦ DANSARY ✦ —")
         return sb.toString().trim()
     }
 
     fun copyFormattedTextToClipboard(context: Context, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-        clipboard.setPrimaryClip(ClipData.newPlainText("MEMENTO", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("DANSARY", text))
     }
 
     fun sharePlainTextOnly(
@@ -466,7 +466,7 @@ object ShareArticleHelper {
         outlineColor: Int
     ): List<DrawOp> {
         val headerOps = mutableListOf<DrawOp>()
-        val brandLayout = buildStaticLayout("MEMENTO", palette.brandPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
+        val brandLayout = buildStaticLayout("DANSARY", palette.brandPaint, CONTENT_WIDTH, Layout.Alignment.ALIGN_NORMAL, justify = false)
         headerOps.add(DrawOp.LayoutOp(brandLayout, HORIZONTAL_PADDING.toFloat(), height = brandLayout.height + 10))
 
         val metaText = buildString {

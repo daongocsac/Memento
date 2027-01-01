@@ -1,5 +1,5 @@
 {
-  "name": "MEMENTO",
+  "name": "DANSARY",
   "description": "Nhật ký sự kiện cá nhân ngoại tuyến giúp ghi lại, phân loại và tra cứu những khoảnh khắc đáng nhớ.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

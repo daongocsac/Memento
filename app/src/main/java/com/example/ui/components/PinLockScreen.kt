@@ -139,7 +139,7 @@ fun PinLockScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Khóa bảo mật MEMENTO",
+                        contentDescription = "Khóa bảo mật DANSARY",
                         tint = Color.White,
                         modifier = Modifier.size(30.dp)
                     )
@@ -148,7 +148,7 @@ fun PinLockScreen(
 
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "MEMENTO",
+                    text = "DANSARY",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     fontWeight = FontWeight.Bold

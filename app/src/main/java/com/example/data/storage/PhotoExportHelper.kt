@@ -30,7 +30,7 @@ data class PhotoFileMetadata(
 )
 
 object PhotoExportHelper {
-    private const val GALLERY_ALBUM_NAME = "MEMENTO"
+    private const val GALLERY_ALBUM_NAME = "DANSARY"
 
     fun resolveMimeAndExtension(file: File): Pair<String, String> {
         return when (file.extension.lowercase(Locale.US)) {
@@ -50,7 +50,7 @@ object PhotoExportHelper {
         val formatter = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
         val stamp = formatter.format(Date(timestampMillis))
         val suffix = if (index != null && index > 0) "_$index" else ""
-        return "MEMENTO_${stamp}${suffix}.$ext"
+        return "DANSARY_${stamp}${suffix}.$ext"
     }
 
     suspend fun inspectPhotoFile(path: String): PhotoFileMetadata? = withContext(Dispatchers.IO) {

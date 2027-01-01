@@ -255,7 +255,7 @@ object MagazineCarouselExporter {
         }
         val left = PADDING_X.toFloat()
         val right = (PAGE_WIDTH - PADDING_X).toFloat()
-        canvas.drawText("MEMENTO", left, 64f, brandPaint)
+        canvas.drawText("DANSARY", left, 64f, brandPaint)
         val kw = kickerPaint.measureText(kicker)
         canvas.drawText(kicker, right - kw, 63f, kickerPaint)
 
@@ -312,8 +312,8 @@ object MagazineCarouselExporter {
             letterSpacing = 0.14f
         }
         canvas.drawText(runningTitle, left, 60f, titleP)
-        val bw = brandP.measureText("MEMENTO")
-        canvas.drawText("MEMENTO", right - bw, 60f, brandP)
+        val bw = brandP.measureText("DANSARY")
+        canvas.drawText("DANSARY", right - bw, 60f, brandP)
         val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fonts.outlineColor; strokeWidth = 1.5f; alpha = 150 }
         canvas.drawLine(left, 74f, right, 74f, rule)
         return RUNNING_HEADER_BOTTOM_Y
@@ -342,7 +342,7 @@ object MagazineCarouselExporter {
             color = fonts.primaryColor
         }
 
-        canvas.drawText("MEMENTO  ·  $dateShort", left, FOOTER_TEXT_Y, leftPaint)
+        canvas.drawText("DANSARY  ·  $dateShort", left, FOOTER_TEXT_Y, leftPaint)
         val pageLabel = "$pageNumber / $totalPages"
         val pw = pagePaint.measureText(pageLabel)
         canvas.drawText(pageLabel, right - pw, FOOTER_TEXT_Y, pagePaint)

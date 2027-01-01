@@ -93,7 +93,7 @@ object MementoCrypto {
             val read = input.read(headerBytes, totalRead, HEADER_SIZE - totalRead)
             if (read <= 0) {
                 throw MementoBackupFormatException(
-                    "Tệp sao lưu quá ngắn hoặc không đúng định dạng MEMENTO."
+                    "Tệp sao lưu quá ngắn hoặc không đúng định dạng DANSARY."
                 )
             }
             totalRead += read
@@ -108,7 +108,7 @@ object MementoCrypto {
         val magic = headerBytes.copyOfRange(0, MAGIC.size)
         if (!magic.contentEquals(MAGIC)) {
             throw MementoBackupFormatException(
-                "Tệp đã chọn không phải là bản sao lưu MEMENTO hợp lệ."
+                "Tệp đã chọn không phải là bản sao lưu DANSARY hợp lệ."
             )
         }
         val buffer = ByteBuffer.wrap(headerBytes)

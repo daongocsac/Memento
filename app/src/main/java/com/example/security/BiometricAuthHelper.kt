@@ -28,7 +28,7 @@ object BiometricAuthHelper {
 
     fun authenticate(
         activity: FragmentActivity,
-        title: String = "Mở khóa MEMENTO",
+        title: String = "Mở khóa DANSARY",
         subtitle: String = "Xác thực sinh trắc học để mở nhật ký cá nhân",
         negativeButtonText: String = "Dùng mã PIN",
         onSuccess: () -> Unit,

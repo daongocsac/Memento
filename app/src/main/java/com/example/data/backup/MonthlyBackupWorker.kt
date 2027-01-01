@@ -107,7 +107,7 @@ class MonthlyBackupWorker(
                     message = okMsg
                 )
                 postNotification(
-                    title = "Sao lưu tự động MEMENTO thành công",
+                    title = "Sao lưu tự động DANSARY thành công",
                     body = "Đã lưu ${summary.fileName ?: "bản sao lưu"} (${summary.eventCount} sự kiện, ${summary.photoCount} ảnh).",
                     isError = false
                 )
@@ -130,7 +130,7 @@ class MonthlyBackupWorker(
                         message = errMsg
                     )
                     postNotification(
-                        title = "Sao lưu tự động MEMENTO thất bại",
+                        title = "Sao lưu tự động DANSARY thất bại",
                         body = errMsg,
                         isError = true
                     )
@@ -159,7 +159,7 @@ class MonthlyBackupWorker(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Sao lưu tự động MEMENTO",
+                "Sao lưu tự động DANSARY",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Thông báo kết quả sao lưu tự động hàng tháng"
