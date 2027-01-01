@@ -2,17 +2,44 @@ package com.example.editorial
 
 /**
  * Core domain models for the MEMENTO Editorial Engine.
- * Zero dependency on Room entities or UI screens so every module stays decoupled.
+ * Supports authentic print-magazine grids (A4 & 4:5), 12 iconic cover architectures,
+ * 1–4 & split-hybrid columns, granular photo anchors (sides/corners/center/circle/span),
+ * and zero-loss offline rendering.
  */
 object EditorialConstants {
-    const val ENGINE_VERSION = 1
+    const val ENGINE_VERSION = 2
     const val PAGE_WIDTH = 1080
     const val PAGE_HEIGHT = 1350
-    const val MIN_READABLE_BODY_PX = 23f
-    const val MIN_READABLE_TWO_COL_PX = 21f
+    const val A4_WIDTH = 1240
+    const val A4_HEIGHT = 1754
+    const val MIN_READABLE_BODY_PX = 22f
+    const val MIN_READABLE_TWO_COL_PX = 20f
     const val DEFAULT_PADDING_X = 64
     const val FOOTER_ZONE_HEIGHT = 82
     const val RUNNING_HEADER_HEIGHT = 76
+}
+
+enum class EditorialPageFormat(
+    val widthPx: Int,
+    val heightPx: Int,
+    val labelVi: String,
+    val shortLabelVi: String,
+    val aspectRatio: Float
+) {
+    A4_PRINT(
+        widthPx = EditorialConstants.A4_WIDTH,
+        heightPx = EditorialConstants.A4_HEIGHT,
+        labelVi = "A4 in ấn (1240 × 1754)",
+        shortLabelVi = "A4",
+        aspectRatio = 210f / 297f
+    ),
+    SOCIAL_4_5(
+        widthPx = EditorialConstants.PAGE_WIDTH,
+        heightPx = EditorialConstants.PAGE_HEIGHT,
+        labelVi = "4:5 mạng xã hội (1080 × 1350)",
+        shortLabelVi = "4:5",
+        aspectRatio = 4f / 5f
+    )
 }
 
 enum class EditorialStyleFamily(val labelVi: String) {
@@ -30,11 +57,58 @@ enum class EditorialStyleFamily(val labelVi: String) {
     ARTISTIC_POSTER("Áp phích")
 }
 
+/**
+ * 12 genuinely distinct structural cover & page-1 architectures inspired by iconic print magazines.
+ */
+enum class CoverTemplate(val labelVi: String) {
+    BOX_FRAME_SPINE("Khung hộp + Gáy chữ dọc"),       // Kinfolk / Minimalist A4
+    VOGUE_FULLBLEED("Bìa tạp chí thời trang tràn viền"), // Vogue / Elle / Harper's Bazaar
+    EDITORIAL_ANATOMY_3COL("Cặp trang 3 cột + Sapo"),  // Ngõ Lặng / ColorME Ref #1
+    SWISS_MODULAR_POSTER("Lưới Thụy Sĩ khối màu"),    // Monocle / Wallpaper*
+    NEWSPAPER_BROADSHEET("Trang nhất nhật báo A4"),    // NYT / The Guardian
+    SPLIT_DIAGONAL_FEATURE("Cắt chéo hiện đại"),       // Lifestyle A4 Ref #2
+    NATGEO_FRAME_DARK("Khung viền tối điện ảnh"),      // National Geographic / Magnum
+    CEREAL_GALLERY_MAT("Khung bảo tàng trắng rộng"),   // Cereal / Aperture
+    LITERARY_CHAPBOOK("Sách văn học + Thanh màu"),     // The New Yorker / Literary
+    FOOD_LIFESTYLE_GRID("Tạp chí đời sống + Ảnh tròn"),// Bon Appétit Ref #2
+    TYPO_MONUMENTAL("Chữ khổng lồ áp phích"),          // i-D / Dazed / Poster
+    COLLAGE_SCRAPBOOK("Ghép ảnh tạp chí Zine")         // Indie Zine / Polaroid
+}
+
+/**
+ * Multi-column body grid modes including hybrid top/bottom split layouts.
+ */
+enum class ColumnLayoutMode(
+    val labelVi: String,
+    val shortLabelVi: String,
+    val maxColumns: Int
+) {
+    SINGLE("1 cột", "1 cột", 1),
+    TWO("2 cột", "2 cột", 2),
+    THREE("3 cột", "3 cột", 3),
+    FOUR("4 cột", "4 cột", 4),
+    TOP_1_BOTTOM_2("Trên 1 / Dưới 2 cột", "1→2 cột", 2),
+    TOP_1_BOTTOM_3("Trên 1 / Dưới 3 cột", "1→3 cột", 3),
+    TOP_2_BOTTOM_1("Trên 2 / Dưới 1 cột", "2→1 cột", 2)
+}
+
+enum class PhotoSizePreset(val labelVi: String, val widthFraction: Float) {
+    SMALL("Nhỏ", 0.34f),
+    MEDIUM("Vừa", 0.48f),
+    LARGE("Lớn", 0.66f),
+    FULL("Rộng nhất", 1.0f)
+}
+
 enum class EditorialFontPair(
     val labelVi: String,
     val isSerifTitle: Boolean,
     val isSerifBody: Boolean
 ) {
+    PLAYFAIR_SANS("Playfair + Be Vietnam Pro", true, false),
+    CORMORANT_LORA("Cormorant + Lora", true, true),
+    OSWALD_SANS("Oswald + Be Vietnam Pro", false, false),
+    SPACE_SANS("Space Grotesk + Be Vietnam Pro", false, false),
+    MERRIWEATHER_SANS("Merriweather + Be Vietnam Pro", true, false),
     LORA_DISPLAY_LORA_BODY("Lora cổ điển", true, true),
     LORA_DISPLAY_SANS_BODY("Lora + Be Vietnam Pro", true, false),
     SANS_DISPLAY_LORA_BODY("Be Vietnam Pro + Lora", false, true),
@@ -73,10 +147,21 @@ enum class ImageFrameStyle {
     FULL_BLEED
 }
 
+/**
+ * Rich photo placement & anchor system supporting center, side, corner, 2/3 span,
+ * circular inset, interleaved, full-width, overlay, collage, and text wrap.
+ */
 enum class ImagePlacement(val labelVi: String) {
-    CENTERED("Căn giữa"),
-    LEFT_ALIGNED("Căn trái"),
-    RIGHT_ALIGNED("Căn phải"),
+    CENTERED("Giữa trang"),
+    CENTER_MIDDLE("Chính giữa A4"),
+    LEFT_ALIGNED("Sát lề trái"),
+    RIGHT_ALIGNED("Sát lề phải"),
+    CORNER_TOP_LEFT("Góc trên trái"),
+    CORNER_TOP_RIGHT("Góc trên phải"),
+    CORNER_BOTTOM_LEFT("Góc dưới trái"),
+    CORNER_BOTTOM_RIGHT("Góc dưới phải"),
+    SPAN_TWO_THIRDS("Trải 2/3 cột"),
+    CIRCLE_INSET("Khung tròn"),
     ABOVE_TEXT("Phía trên văn bản"),
     BELOW_TEXT("Phía dưới văn bản"),
     INTERLEAVED("Xen giữa đoạn"),
@@ -132,7 +217,7 @@ data class EditorialStylePreset(
     val fontPair: EditorialFontPair,
     val titlePresentation: TitlePresentation,
     val defaultOpening: OpeningPresentation,
-    val preferredColumns: Int, // 1 or 2
+    val preferredColumns: Int, // 1..4
     val imageFrameStyle: ImageFrameStyle,
     val preferredCoverPlacement: ImagePlacement,
     val pageNumberStyle: PageNumberStyle,
@@ -143,7 +228,15 @@ data class EditorialStylePreset(
     val favorsLongText: Boolean = false,
     val favorsLandscape: Boolean = false,
     val favorsPortrait: Boolean = false,
-    val categoryHints: List<String> = emptyList()
+    val categoryHints: List<String> = emptyList(),
+    val coverTemplate: CoverTemplate = CoverTemplate.EDITORIAL_ANATOMY_3COL,
+    val defaultColumnLayout: ColumnLayoutMode = when (preferredColumns) {
+        4 -> ColumnLayoutMode.FOUR
+        3 -> ColumnLayoutMode.THREE
+        2 -> ColumnLayoutMode.TWO
+        else -> ColumnLayoutMode.SINGLE
+    },
+    val inspirationLabel: String = ""
 )
 
 data class PhotoCropSpec(
@@ -234,6 +327,8 @@ data class PageEditOverride(
     val imagePlacementOverride: ImagePlacement? = null,
     val openingStyleOverride: OpeningPresentation? = null,
     val columnCountOverride: Int? = null,
+    val columnLayoutOverride: ColumnLayoutMode? = null,
+    val photoSizeOverride: PhotoSizePreset? = null,
     val photoCrops: Map<String, PhotoCropSpec> = emptyMap(),
     val photoOnLeft: Boolean? = null
 )
@@ -249,8 +344,15 @@ data class MagazinePageSpec(
     val photos: List<AnalyzedPhoto> = emptyList(),
     val trailingElements: List<ContentElement> = emptyList(),
     val photoCrops: Map<String, PhotoCropSpec> = emptyMap(),
-    val bodyFontSizePx: Float = 28f,
-    val isClosing: Boolean = false
+    val bodyFontSizePx: Float = 27f,
+    val isClosing: Boolean = false,
+    val columnLayout: ColumnLayoutMode = when (columnCount) {
+        4 -> ColumnLayoutMode.FOUR
+        3 -> ColumnLayoutMode.THREE
+        2 -> ColumnLayoutMode.TWO
+        else -> ColumnLayoutMode.SINGLE
+    },
+    val photoSize: PhotoSizePreset = PhotoSizePreset.LARGE
 ) {
     fun allTextElements(): List<ContentElement> = leadElements + trailingElements
 }
@@ -269,6 +371,7 @@ data class PublicationProject(
     val engineVersion: Int = EditorialConstants.ENGINE_VERSION,
     val styleId: String,
     val layoutVariant: Int = 0,
+    val pageFormat: EditorialPageFormat = EditorialPageFormat.A4_PRINT,
     val fontPairOverride: EditorialFontPair? = null,
     val colorOverrides: CustomColorOverrides? = null,
     val pageOverrides: Map<Int, PageEditOverride> = emptyMap(),

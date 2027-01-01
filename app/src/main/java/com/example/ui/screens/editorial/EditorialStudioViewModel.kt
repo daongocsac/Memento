@@ -48,6 +48,7 @@ data class EditorialStudioUiState(
     val selectedStyle: EditorialStylePreset = EditorialStyleLibrary.allPresets.first(),
     val effectivePalette: EditorialPalette = EditorialStyleLibrary.allPresets.first().palette,
     val effectiveFontPair: EditorialFontPair = EditorialStyleLibrary.allPresets.first().fontPair,
+    val pageFormat: com.example.editorial.EditorialPageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT,
     val styleReasonVi: String = "",
     val rankedStyles: List<DesignSelector.StyleRecommendation> = emptyList(),
     val pages: List<MagazinePageSpec> = emptyList(),
@@ -252,6 +253,18 @@ class EditorialStudioViewModel(
         }
     }
 
+    fun updatePageFormat(format: com.example.editorial.EditorialPageFormat) {
+        val state = _uiState.value
+        val article = state.article ?: return
+        val project = state.project ?: return
+        if (state.pageFormat == format) return
+        val updated = project.copy(pageFormat = format)
+        viewModelScope.launch {
+            recomputePlan(article, updated, state.selectedStyle, state.rankedStyles, state.styleReasonVi, state.isSourceStale, unsaved = true)
+            _uiState.update { it.copy(statusMessage = "Đã chuyển khổ trang sang ${format.labelVi}.") }
+        }
+    }
+
     fun setCurrentPage(index: Int) {
         val maxIdx = (_uiState.value.pages.size - 1).coerceAtLeast(0)
         _uiState.update { it.copy(currentPageIndex = index.coerceIn(0, maxIdx), showAllPagesGrid = false) }
@@ -308,10 +321,11 @@ class EditorialStudioViewModel(
                     style = state.selectedStyle,
                     palette = state.effectivePalette,
                     fontPair = state.effectiveFontPair,
-                    fonts = fonts
+                    fonts = fonts,
+                    pageFormat = state.pageFormat
                 )
                 val targetW = if (thumbnail) 360 else 720
-                val targetH = if (thumbnail) 450 else 900
+                val targetH = (targetW / state.pageFormat.aspectRatio).toInt().coerceAtLeast(360)
                 val scaled = Bitmap.createScaledBitmap(full, targetW, targetH, true)
                 if (scaled != full) full.recycle()
                 previewCache.put(cacheKey, scaled)
@@ -324,11 +338,14 @@ class EditorialStudioViewModel(
         format: ExportImageFormat,
         singlePageOnly: Boolean,
         saveToGallery: Boolean,
-        onSuppressNextAutoLock: () -> Unit
+        onSuppressNextAutoLock: () -> Unit,
+        selectedPageIndices: List<Int>? = null
     ) {
         val state = _uiState.value
         val article = state.article ?: return
         if (state.pages.isEmpty() || state.isExporting) return
+
+        val indices = selectedPageIndices ?: if (singlePageOnly) listOf(state.currentPageIndex) else null
 
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, exportProgressLabel = "Đang chuẩn bị...") }
@@ -340,7 +357,8 @@ class EditorialStudioViewModel(
                 palette = state.effectivePalette,
                 fontPair = state.effectiveFontPair,
                 format = format,
-                singlePageIndex = if (singlePageOnly) state.currentPageIndex else null,
+                selectedPageIndices = indices,
+                pageFormat = state.pageFormat,
                 onProgress = { cur, total ->
                     _uiState.update { it.copy(exportProgressLabel = "Đang xuất trang $cur / $total...") }
                 }
@@ -373,7 +391,8 @@ class EditorialStudioViewModel(
 
     fun exportPdfForShareOrSave(
         destinationUri: Uri? = null,
-        onSuppressNextAutoLock: () -> Unit = {}
+        onSuppressNextAutoLock: () -> Unit = {},
+        selectedPageIndices: List<Int>? = null
     ) {
         val state = _uiState.value
         val article = state.article ?: return
@@ -388,6 +407,8 @@ class EditorialStudioViewModel(
                 style = state.selectedStyle,
                 palette = state.effectivePalette,
                 fontPair = state.effectiveFontPair,
+                selectedPageIndices = selectedPageIndices,
+                pageFormat = state.pageFormat,
                 onProgress = { cur, total ->
                     _uiState.update { it.copy(exportProgressLabel = "Đang đóng gói PDF trang $cur / $total...") }
                 }
@@ -444,7 +465,8 @@ class EditorialStudioViewModel(
                 layoutVariant = project.layoutVariant,
                 fontPairOverride = project.fontPairOverride,
                 pageOverrides = project.pageOverrides,
-                styleReasonVi = reason
+                styleReasonVi = reason,
+                pageFormat = project.pageFormat
             )
         }
         previewCache.evictAll()
@@ -457,6 +479,7 @@ class EditorialStudioViewModel(
                 selectedStyle = style,
                 effectivePalette = palette,
                 effectiveFontPair = plan.effectiveFontPair,
+                pageFormat = project.pageFormat,
                 styleReasonVi = reason,
                 rankedStyles = ranked,
                 pages = plan.pages,

@@ -22,7 +22,8 @@ object LayoutPlanner {
         layoutVariant: Int = 0,
         fontPairOverride: EditorialFontPair? = null,
         pageOverrides: Map<Int, PageEditOverride> = emptyMap(),
-        styleReasonVi: String = style.descriptionVi
+        styleReasonVi: String = style.descriptionVi,
+        pageFormat: EditorialPageFormat = EditorialPageFormat.A4_PRINT
     ): LayoutPlanResult {
         val effectiveFontPair = fontPairOverride ?: style.fontPair
         val pages = PaginationEngine.paginate(
@@ -31,7 +32,8 @@ object LayoutPlanner {
             fontPair = effectiveFontPair,
             layoutVariant = layoutVariant,
             measurer = measurer,
-            pageOverrides = pageOverrides
+            pageOverrides = pageOverrides,
+            pageFormat = pageFormat
         )
         return LayoutPlanResult(
             article = article,

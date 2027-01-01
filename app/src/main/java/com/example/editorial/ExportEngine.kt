@@ -46,12 +46,14 @@ object ExportEngine {
         fontPair: EditorialFontPair,
         format: ExportImageFormat,
         singlePageIndex: Int? = null,
+        selectedPageIndices: List<Int>? = null,
+        pageFormat: EditorialPageFormat = EditorialPageFormat.A4_PRINT,
         onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }
     ): EditorialExportResult = withContext(Dispatchers.IO) {
-        val targetPages = if (singlePageIndex != null && singlePageIndex in pages.indices) {
-            listOf(pages[singlePageIndex])
-        } else {
-            pages
+        val targetPages = when {
+            selectedPageIndices != null -> selectedPageIndices.distinct().sorted().mapNotNull { pages.getOrNull(it) }
+            singlePageIndex != null && singlePageIndex in pages.indices -> listOf(pages[singlePageIndex])
+            else -> pages
         }
         val fonts = BundledEditorialFonts(context)
         val outDir = getCleanCacheDir(context)
@@ -64,7 +66,7 @@ object ExportEngine {
                 onProgress(idx + 1, targetPages.size)
                 var bmp: Bitmap? = null
                 try {
-                    bmp = EditorialRenderer.renderPage(article, page, pages.size, style, palette, fontPair, fonts)
+                    bmp = EditorialRenderer.renderPage(article, page, pages.size, style, palette, fontPair, fonts, pageFormat)
                     val outFile = File(outDir, "${baseName}_p${page.pageNumber}.${format.extension}")
                     val compressFmt = if (format == ExportImageFormat.PNG) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
                     val quality = if (format == ExportImageFormat.PNG) 96 else 92
@@ -85,7 +87,7 @@ object ExportEngine {
         }
 
         val msg = when {
-            files.isNotEmpty() && failed == 0 -> "Đã xuất ${files.size} trang ${format.extension.uppercase()} (4:5)!"
+            files.isNotEmpty() && failed == 0 -> "Đã xuất ${files.size} trang ${format.extension.uppercase()} (${pageFormat.shortLabelVi})!"
             files.isNotEmpty() -> "Đã xuất ${files.size} trang ($failed trang lỗi)."
             else -> "Không thể xuất ảnh tạp chí. Hãy thử giảm số lượng trang hoặc giải phóng bộ nhớ."
         }
@@ -143,8 +145,18 @@ object ExportEngine {
         palette: EditorialPalette,
         fontPair: EditorialFontPair,
         destinationFile: File? = null,
+        selectedPageIndices: List<Int>? = null,
+        pageFormat: EditorialPageFormat = EditorialPageFormat.A4_PRINT,
         onProgress: (current: Int, total: Int) -> Unit = { _, _ -> }
     ): EditorialExportResult = withContext(Dispatchers.IO) {
+        val targetPages = if (selectedPageIndices != null) {
+            selectedPageIndices.distinct().sorted().mapNotNull { pages.getOrNull(it) }
+        } else {
+            pages
+        }
+        if (targetPages.isEmpty()) {
+            return@withContext EditorialExportResult(0, 0, "Chưa chọn trang nào để xuất PDF.")
+        }
         val fonts = BundledEditorialFonts(context)
         val outDir = getCleanCacheDir(context)
         val outFile = destinationFile ?: File(outDir, "${buildSafeBaseName(article.title, article.eventId)}.pdf")
@@ -152,17 +164,17 @@ object ExportEngine {
         var rendered = 0
 
         try {
-            pages.forEachIndexed { idx, page ->
-                onProgress(idx + 1, pages.size)
+            targetPages.forEachIndexed { idx, page ->
+                onProgress(idx + 1, targetPages.size)
                 val info = PdfDocument.PageInfo.Builder(
-                    EditorialConstants.PAGE_WIDTH,
-                    EditorialConstants.PAGE_HEIGHT,
-                    page.pageNumber
+                    pageFormat.widthPx,
+                    pageFormat.heightPx,
+                    idx + 1
                 ).create()
                 val pdfPage = document.startPage(info)
                 var bmp: Bitmap? = null
                 try {
-                    bmp = EditorialRenderer.renderPage(article, page, pages.size, style, palette, fontPair, fonts)
+                    bmp = EditorialRenderer.renderPage(article, page, pages.size, style, palette, fontPair, fonts, pageFormat)
                     pdfPage.canvas.drawBitmap(bmp, 0f, 0f, null)
                     rendered++
                 } finally {
@@ -175,9 +187,9 @@ object ExportEngine {
                 document.writeTo(stream)
             }
         } catch (_: OutOfMemoryError) {
-            return@withContext EditorialExportResult(rendered, pages.size - rendered, "Bộ nhớ không đủ để xuất tệp PDF.")
+            return@withContext EditorialExportResult(rendered, targetPages.size - rendered, "Bộ nhớ không đủ để xuất tệp PDF.")
         } catch (_: Exception) {
-            return@withContext EditorialExportResult(0, pages.size, "Không thể tạo tệp PDF. Hãy thử lại.")
+            return@withContext EditorialExportResult(0, targetPages.size, "Không thể tạo tệp PDF. Hãy thử lại.")
         } finally {
             document.close()
         }
@@ -185,7 +197,7 @@ object ExportEngine {
         EditorialExportResult(
             successCount = rendered,
             failedCount = 0,
-            messageVi = "Đã xuất ấn phẩm PDF gồm $rendered trang (tỷ lệ 4:5)!",
+            messageVi = "Đã xuất ấn phẩm PDF gồm $rendered trang (khổ ${pageFormat.shortLabelVi})!",
             exportedFiles = listOf(outFile)
         )
     }

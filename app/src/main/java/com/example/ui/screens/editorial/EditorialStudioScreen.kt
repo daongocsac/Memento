@@ -89,13 +89,15 @@ fun EditorialStudioScreen(
     var showPageEditor by remember { mutableStateOf(false) }
     var showExportImageSheet by remember { mutableStateOf(false) }
     var showExportPdfSheet by remember { mutableStateOf(false) }
+    var pendingPdfIndices by remember { mutableStateOf<List<Int>?>(null) }
 
     val pdfSaveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         if (uri != null) {
-            viewModel.exportPdfForShareOrSave(destinationUri = uri)
+            viewModel.exportPdfForShareOrSave(destinationUri = uri, selectedPageIndices = pendingPdfIndices)
         }
+        pendingPdfIndices = null
     }
 
     LaunchedEffect(uiState.statusMessage) {
@@ -120,7 +122,7 @@ fun EditorialStudioScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${uiState.selectedStyle.nameVi} • ${uiState.pages.size} trang (4:5)",
+                            text = "${uiState.selectedStyle.nameVi} • ${uiState.pages.size} trang (${uiState.pageFormat.shortLabelVi})",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -239,7 +241,7 @@ fun EditorialStudioScreen(
                                                     pageIndex = index,
                                                     renderVersion = uiState.previewRenderVersion,
                                                     thumbnail = true,
-                                                    modifier = Modifier.fillMaxWidth().aspectRatio(4f / 5f)
+                                                    modifier = Modifier.fillMaxWidth().aspectRatio(uiState.pageFormat.aspectRatio)
                                                 )
                                                 Text(
                                                     text = "Trang ${page.pageNumber} • ${page.archetype.labelVi}",
@@ -289,7 +291,7 @@ fun EditorialStudioScreen(
                                                 renderVersion = uiState.previewRenderVersion,
                                                 thumbnail = false,
                                                 modifier = Modifier
-                                                    .aspectRatio(4f / 5f)
+                                                    .aspectRatio(uiState.pageFormat.aspectRatio)
                                                     .shadow(6.dp, RoundedCornerShape(8.dp))
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .clickable { showPageEditor = true }
@@ -299,10 +301,12 @@ fun EditorialStudioScreen(
                                     val curPage = uiState.pages.getOrNull(uiState.currentPageIndex)
                                     if (curPage != null) {
                                         Text(
-                                            text = "Trang ${curPage.pageNumber} / ${uiState.pages.size}  •  ${curPage.archetype.labelVi}  •  ${curPage.imagePlacement.labelVi}",
+                                            text = "Trang ${curPage.pageNumber}/${uiState.pages.size} • ${curPage.columnLayout.shortLabelVi} • ${curPage.imagePlacement.labelVi}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(bottom = 8.dp)
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                                         )
                                     }
                                 }
@@ -355,6 +359,19 @@ fun EditorialStudioScreen(
                                             label = "Chỉnh sửa trang",
                                             testTag = "editorial_btn_edit_page",
                                             onClick = { showPageEditor = true }
+                                        )
+                                    }
+                                    item {
+                                        val nextFormat = if (uiState.pageFormat == com.example.editorial.EditorialPageFormat.A4_PRINT) {
+                                            com.example.editorial.EditorialPageFormat.SOCIAL_4_5
+                                        } else {
+                                            com.example.editorial.EditorialPageFormat.A4_PRINT
+                                        }
+                                        StudioToolChip(
+                                            icon = Icons.Rounded.ViewCarousel,
+                                            label = "Khổ ${uiState.pageFormat.shortLabelVi}",
+                                            testTag = "editorial_btn_toggle_format",
+                                            onClick = { viewModel.updatePageFormat(nextFormat) }
                                         )
                                     }
                                 }
@@ -423,6 +440,8 @@ fun EditorialStudioScreen(
         PageEditorBottomSheet(
             page = activePage,
             currentFontPair = uiState.effectiveFontPair,
+            currentPageFormat = uiState.pageFormat,
+            onUpdatePageFormat = { viewModel.updatePageFormat(it) },
             onUpdateOverride = { viewModel.updateCurrentPageOverride(it) },
             onUpdateFontPair = { viewModel.updateFontPairOverride(it) },
             onUpdatePhotoCrop = { path, crop -> viewModel.updatePhotoCrop(uiState.currentPageIndex, path, crop) },
@@ -435,8 +454,15 @@ fun EditorialStudioScreen(
         ExportImageBottomSheet(
             totalPages = uiState.pages.size,
             currentPageNumber = uiState.currentPageIndex + 1,
-            onExport = { fmt, single, saveToGallery ->
-                viewModel.exportAndShareImages(fmt, single, saveToGallery, onSuppressNextAutoLock)
+            pageFormat = uiState.pageFormat,
+            onExport = { fmt, selectedIndices, saveToGallery ->
+                viewModel.exportAndShareImages(
+                    format = fmt,
+                    singlePageOnly = selectedIndices?.size == 1,
+                    saveToGallery = saveToGallery,
+                    onSuppressNextAutoLock = onSuppressNextAutoLock,
+                    selectedPageIndices = selectedIndices
+                )
             },
             onDismiss = { showExportImageSheet = false }
         )
@@ -445,15 +471,22 @@ fun EditorialStudioScreen(
     if (showExportPdfSheet) {
         ExportPdfBottomSheet(
             totalPages = uiState.pages.size,
-            onSavePdfToDevice = {
+            currentPageNumber = uiState.currentPageIndex + 1,
+            pageFormat = uiState.pageFormat,
+            onSavePdfToDevice = { selectedIndices ->
+                pendingPdfIndices = selectedIndices
                 val article = uiState.article
                 val defaultName = if (article != null) {
                     "${ExportEngine.buildSafeBaseName(article.title, article.eventId)}.pdf"
                 } else "memento_magazine.pdf"
                 pdfSaveLauncher.launch(defaultName)
             },
-            onSharePdf = {
-                viewModel.exportPdfForShareOrSave(destinationUri = null, onSuppressNextAutoLock = onSuppressNextAutoLock)
+            onSharePdf = { selectedIndices ->
+                viewModel.exportPdfForShareOrSave(
+                    destinationUri = null,
+                    onSuppressNextAutoLock = onSuppressNextAutoLock,
+                    selectedPageIndices = selectedIndices
+                )
             },
             onDismiss = { showExportPdfSheet = false }
         )

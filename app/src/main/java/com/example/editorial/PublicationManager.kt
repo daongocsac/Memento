@@ -100,6 +100,7 @@ class PublicationManager(
             put("engineVersion", p.engineVersion)
             put("styleId", p.styleId)
             put("layoutVariant", p.layoutVariant)
+            put("pageFormat", p.pageFormat.name)
             put("totalPagesSnapshot", p.totalPagesSnapshot)
             put("createdAt", p.createdAt)
             put("updatedAt", p.updatedAt)
@@ -119,6 +120,8 @@ class PublicationManager(
                     ov.imagePlacementOverride?.let { put("imagePlacementOverride", it.name) }
                     ov.openingStyleOverride?.let { put("openingStyleOverride", it.name) }
                     ov.columnCountOverride?.let { put("columnCountOverride", it) }
+                    ov.columnLayoutOverride?.let { put("columnLayoutOverride", it.name) }
+                    ov.photoSizeOverride?.let { put("photoSizeOverride", it.name) }
                     ov.photoOnLeft?.let { put("photoOnLeft", it) }
                     if (ov.photoCrops.isNotEmpty()) {
                         val cropsJson = JSONObject()
@@ -174,6 +177,8 @@ class PublicationManager(
                     imagePlacementOverride = o.optString("imagePlacementOverride").takeIf { it.isNotBlank() }?.let { runCatching { ImagePlacement.valueOf(it) }.getOrNull() },
                     openingStyleOverride = o.optString("openingStyleOverride").takeIf { it.isNotBlank() }?.let { runCatching { OpeningPresentation.valueOf(it) }.getOrNull() },
                     columnCountOverride = if (o.has("columnCountOverride")) o.optInt("columnCountOverride") else null,
+                    columnLayoutOverride = o.optString("columnLayoutOverride").takeIf { it.isNotBlank() }?.let { runCatching { ColumnLayoutMode.valueOf(it) }.getOrNull() },
+                    photoSizeOverride = o.optString("photoSizeOverride").takeIf { it.isNotBlank() }?.let { runCatching { PhotoSizePreset.valueOf(it) }.getOrNull() },
                     photoCrops = cropsMap,
                     photoOnLeft = if (o.has("photoOnLeft")) o.optBoolean("photoOnLeft") else null
                 )
@@ -187,6 +192,7 @@ class PublicationManager(
             engineVersion = json.optInt("engineVersion", EditorialConstants.ENGINE_VERSION),
             styleId = json.optString("styleId", EditorialStyleLibrary.allPresets.first().id),
             layoutVariant = json.optInt("layoutVariant", 0),
+            pageFormat = json.optString("pageFormat").takeIf { it.isNotBlank() }?.let { runCatching { EditorialPageFormat.valueOf(it) }.getOrNull() } ?: EditorialPageFormat.A4_PRINT,
             fontPairOverride = json.optString("fontPairOverride").takeIf { it.isNotBlank() }?.let { runCatching { EditorialFontPair.valueOf(it) }.getOrNull() },
             colorOverrides = colorObj,
             pageOverrides = overrides,

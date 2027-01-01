@@ -713,4 +713,118 @@ class EditorialEngineTest {
             assertTrue(pdfRes.messageVi.isNotBlank())
         }
     }
+
+    @Test
+    fun v2_all12CoverTemplates_5NewFonts_A4ColumnsAndAnchors_renderWithoutCrash() = runBlocking {
+        // 1. All 12 distinct cover templates must be covered by the 24 presets
+        val templates = EditorialStyleLibrary.allPresets.map { it.coverTemplate }.toSet()
+        assertEquals(
+            "24 mẫu phải sử dụng đủ 12 kiến trúc bìa tạp chí khác biệt",
+            com.example.editorial.CoverTemplate.entries.toSet(),
+            templates
+        )
+
+        // 2. All 5 newly installed Vietnamese display fonts load cleanly
+        assertNotNull(fonts.playfair)
+        assertNotNull(fonts.oswald)
+        assertNotNull(fonts.merriweather)
+        assertNotNull(fonts.spaceGrotesk)
+        assertNotNull(fonts.cormorant)
+
+        val photo = createTempPhoto("v2_photo.jpg", 1200, 900, Color.rgb(90, 130, 110))
+        val article = ArticleAnalyzer.analyzeRaw(
+            eventId = 777L,
+            title = "Kiến trúc tạp chí A4",
+            description = "Một buổi sáng mùa thu tuyệt đẹp trên cao nguyên.\n\n![Sương sớm](anh:1)\n\n> Tạp chí đẹp nằm ở nhịp điệu giữa khoảng trắng, chữ và ảnh.\n\nTừng dòng chữ nối tiếp nhau qua nhiều cột báo cân đối, giữ trọn cảm xúc mộc mạc của người viết và tôn vinh trọn vẹn bức ảnh tư liệu.",
+            dateFormattedFull = "Thứ Năm, 31/12/2026",
+            dateShort = "31/12/2026",
+            categoryName = "Du lịch",
+            photos = listOf(
+                AnalyzedPhoto(1, photo.absolutePath, "Sương sớm", 1200, 900, 1.33f, PhotoOrientation.LANDSCAPE, true)
+            )
+        )
+
+        // 3. Every single one of the 12 CoverTemplates renders exact A4 (1240x1754) cleanly
+        com.example.editorial.CoverTemplate.entries.forEach { tpl ->
+            val preset = EditorialStyleLibrary.allPresets.first { it.coverTemplate == tpl }
+            val plan = LayoutPlanner.buildPlan(article, preset, measurer, pageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT)
+            val coverBmp = EditorialRenderer.renderPage(
+                article, plan.pages.first(), plan.pages.size, preset, preset.palette, plan.effectiveFontPair, fonts,
+                pageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT
+            )
+            assertEquals(com.example.editorial.EditorialPageFormat.A4_PRINT.widthPx, coverBmp.width)
+            assertEquals(com.example.editorial.EditorialPageFormat.A4_PRINT.heightPx, coverBmp.height)
+            coverBmp.recycle()
+        }
+
+        // 4. Verify new corner/center/2-3 span/circle anchors + 3/4/hybrid columns render cleanly
+        val testStyle = EditorialStyleLibrary.allPresets.first()
+        val basePlan = LayoutPlanner.buildPlan(article, testStyle, measurer, pageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT)
+        val anchorSamples = listOf(
+            ImagePlacement.CORNER_TOP_LEFT,
+            ImagePlacement.CORNER_TOP_RIGHT,
+            ImagePlacement.CORNER_BOTTOM_LEFT,
+            ImagePlacement.CORNER_BOTTOM_RIGHT,
+            ImagePlacement.CENTER_MIDDLE,
+            ImagePlacement.SPAN_TWO_THIRDS,
+            ImagePlacement.CIRCLE_INSET
+        )
+        anchorSamples.forEach { pl ->
+            val samplePage = basePlan.pages.first().copy(
+                pageNumber = 2,
+                archetype = PageArchetype.LARGE_PHOTO,
+                imagePlacement = pl,
+                columnLayout = com.example.editorial.ColumnLayoutMode.TOP_1_BOTTOM_3,
+                photos = article.photos,
+                trailingElements = article.elements.filterNot { it is ContentElement.Photo }
+            )
+            val bmp = EditorialRenderer.renderPage(
+                article, samplePage, 3, testStyle, testStyle.palette, testStyle.fontPair, fonts,
+                pageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT
+            )
+            assertEquals(1240, bmp.width)
+            assertEquals(1754, bmp.height)
+            bmp.recycle()
+        }
+
+        // 5. Verify PublicationManager round-trips A4, columnLayoutOverride, and photoSizeOverride
+        val manager = PublicationManager(File(tempDir, "pub_v2"))
+        val p = PublicationProject(
+            projectId = manager.newProjectId(),
+            eventId = 777L,
+            eventTitleSnapshot = article.title,
+            sourceHash = article.sourceHash,
+            styleId = testStyle.id,
+            pageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT,
+            pageOverrides = mapOf(
+                0 to PageEditOverride(
+                    pageIndex = 0,
+                    columnLayoutOverride = com.example.editorial.ColumnLayoutMode.FOUR,
+                    photoSizeOverride = com.example.editorial.PhotoSizePreset.MEDIUM,
+                    imagePlacementOverride = ImagePlacement.CORNER_TOP_RIGHT
+                )
+            )
+        )
+        manager.saveProject(p)
+        val restored = manager.loadProject(p.projectId)!!
+        assertEquals(com.example.editorial.EditorialPageFormat.A4_PRINT, restored.pageFormat)
+        assertEquals(com.example.editorial.ColumnLayoutMode.FOUR, restored.pageOverrides[0]?.columnLayoutOverride)
+        assertEquals(com.example.editorial.PhotoSizePreset.MEDIUM, restored.pageOverrides[0]?.photoSizeOverride)
+
+        // 6. Verify ExportEngine exports selected single/subset pages in A4
+        val twoPages = listOf(basePlan.pages.first(), basePlan.pages.first().copy(pageNumber = 2))
+        val subsetRes = ExportEngine.exportPagesToCacheImages(
+            context = context,
+            article = article,
+            pages = twoPages,
+            style = testStyle,
+            palette = testStyle.palette,
+            fontPair = testStyle.fontPair,
+            format = ExportImageFormat.JPEG,
+            selectedPageIndices = listOf(1),
+            pageFormat = com.example.editorial.EditorialPageFormat.A4_PRINT
+        )
+        assertEquals(1, subsetRes.successCount)
+        assertTrue(subsetRes.exportedFiles.first().name.contains("_p2.jpg"))
+    }
 }

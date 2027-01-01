@@ -38,11 +38,49 @@ class BundledEditorialFonts(context: Context) {
     val sansBold: Typeface = load(context, R.font.be_vietnam_pro_bold, Typeface.create(sans, Typeface.BOLD))
     val sansItalic: Typeface = load(context, R.font.be_vietnam_pro_italic, Typeface.create(sans, Typeface.ITALIC))
 
-    fun titleTypeface(fontPair: EditorialFontPair): Typeface =
-        if (fontPair.isSerifTitle) loraBold else sansBold
+    val playfair: Typeface = load(context, R.font.playfair_display, loraBold)
+    val playfairBold: Typeface = Typeface.create(playfair, Typeface.BOLD)
+    val oswald: Typeface = load(context, R.font.oswald, sansBold)
+    val oswaldBold: Typeface = Typeface.create(oswald, Typeface.BOLD)
+    val merriweather: Typeface = load(context, R.font.merriweather, lora)
+    val merriweatherBold: Typeface = Typeface.create(merriweather, Typeface.BOLD)
+    val spaceGrotesk: Typeface = load(context, R.font.space_grotesk, sansBold)
+    val spaceGroteskBold: Typeface = Typeface.create(spaceGrotesk, Typeface.BOLD)
+    val cormorant: Typeface = load(context, R.font.cormorant_garamond, lora)
+    val cormorantBold: Typeface = Typeface.create(cormorant, Typeface.BOLD)
 
-    fun bodyTypeface(fontPair: EditorialFontPair): Typeface =
-        if (fontPair.isSerifBody) lora else sans
+    fun titleTypeface(fontPair: EditorialFontPair): Typeface = when (fontPair) {
+        EditorialFontPair.PLAYFAIR_SANS -> playfairBold
+        EditorialFontPair.CORMORANT_LORA -> cormorantBold
+        EditorialFontPair.OSWALD_SANS -> oswaldBold
+        EditorialFontPair.SPACE_SANS -> spaceGroteskBold
+        EditorialFontPair.MERRIWEATHER_SANS -> merriweatherBold
+        EditorialFontPair.LORA_DISPLAY_LORA_BODY,
+        EditorialFontPair.LORA_DISPLAY_SANS_BODY -> loraBold
+        EditorialFontPair.SANS_DISPLAY_LORA_BODY,
+        EditorialFontPair.SANS_CLEAN -> sansBold
+    }
+
+    fun mastheadTypeface(fontPair: EditorialFontPair): Typeface = when (fontPair) {
+        EditorialFontPair.PLAYFAIR_SANS -> playfairBold
+        EditorialFontPair.CORMORANT_LORA -> cormorant
+        EditorialFontPair.OSWALD_SANS -> oswaldBold
+        EditorialFontPair.SPACE_SANS -> spaceGroteskBold
+        EditorialFontPair.MERRIWEATHER_SANS -> merriweatherBold
+        else -> titleTypeface(fontPair)
+    }
+
+    fun bodyTypeface(fontPair: EditorialFontPair): Typeface = when (fontPair) {
+        EditorialFontPair.CORMORANT_LORA,
+        EditorialFontPair.LORA_DISPLAY_LORA_BODY,
+        EditorialFontPair.SANS_DISPLAY_LORA_BODY -> lora
+        EditorialFontPair.PLAYFAIR_SANS,
+        EditorialFontPair.OSWALD_SANS,
+        EditorialFontPair.SPACE_SANS,
+        EditorialFontPair.MERRIWEATHER_SANS,
+        EditorialFontPair.LORA_DISPLAY_SANS_BODY,
+        EditorialFontPair.SANS_CLEAN -> sans
+    }
 
     fun bodyItalicTypeface(fontPair: EditorialFontPair): Typeface =
         if (fontPair.isSerifBody) loraItalic else sansItalic

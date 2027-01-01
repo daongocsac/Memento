@@ -44,31 +44,30 @@ object EditorialRenderer {
         style: EditorialStylePreset,
         palette: EditorialPalette,
         fontPair: EditorialFontPair,
-        fonts: BundledEditorialFonts
+        fonts: BundledEditorialFonts,
+        pageFormat: EditorialPageFormat = EditorialPageFormat.SOCIAL_4_5
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        val targetW = pageFormat.widthPx
+        val targetH = pageFormat.heightPx
+        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val bg = palette.backgroundArgb.toInt()
-        val ink = palette.inkArgb.toInt()
-        val muted = palette.mutedArgb.toInt()
-        val accent = palette.accentArgb.toInt()
         val rule = palette.ruleArgb.toInt()
-        val quoteBg = palette.quoteBgArgb.toInt()
-        val surface = palette.surfaceArgb.toInt()
-        val scrim = palette.overlayScrimArgb.toInt()
         val isDark = palette.isDark
 
         canvas.drawColor(bg)
 
-        // Subtle print frame for non-full-bleed styles
-        if (style.imageFrameStyle != ImageFrameStyle.FULL_BLEED) {
+        // Subtle outer print frame for non-full-bleed & non-dark-frame covers
+        if (style.imageFrameStyle != ImageFrameStyle.FULL_BLEED &&
+            !(page.archetype == PageArchetype.COVER && (style.coverTemplate == CoverTemplate.NATGEO_FRAME_DARK || style.coverTemplate == CoverTemplate.VOGUE_FULLBLEED))
+        ) {
             val frameP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.style = Paint.Style.STROKE
                 strokeWidth = 1.5f
                 color = rule
                 alpha = if (isDark) 130 else 160
             }
-            canvas.drawRoundRect(RectF(22f, 22f, W - 22f, H - 22f), 14f, 14f, frameP)
+            canvas.drawRoundRect(RectF(20f, 20f, targetW - 20f, targetH - 20f), 8f, 8f, frameP)
         }
 
         // Decode only the photos required by this single page (memory-safe!)
@@ -78,42 +77,135 @@ object EditorialRenderer {
                 decodeSampled(photo.path, MAX_DECODE_EDGE)?.let { pageBitmaps[photo.path] = it }
             }
 
-            val isCoverOverlay = page.archetype == PageArchetype.COVER &&
-                page.imagePlacement == ImagePlacement.TEXT_OVERLAY &&
-                page.photos.isNotEmpty()
-
-            if (isCoverOverlay) {
-                drawCoverOverlayPage(
-                    canvas, article, page, style, palette, fontPair, fonts, pageBitmaps, totalPages
+            // 1. ALL 12 iconic magazine covers route through CoverTemplateRenderer at exact A4/4:5 size!
+            if (page.archetype == PageArchetype.COVER) {
+                CoverTemplateRenderer.drawCover(
+                    canvas = canvas,
+                    w = targetW,
+                    h = targetH,
+                    article = article,
+                    page = page,
+                    totalPages = totalPages,
+                    style = style,
+                    palette = palette,
+                    fontPair = fontPair,
+                    fonts = fonts,
+                    bitmaps = pageBitmaps
                 )
                 return bitmap
             }
 
-            val zoneTop = if (page.archetype == PageArchetype.COVER) {
-                drawCoverMasthead(canvas, article, style, palette, fontPair, fonts)
-            } else {
-                drawRunningHeader(canvas, article, style, palette, fonts)
-            }
-            val zoneBottom = FOOTER_Y - 22f
-            val zoneH = (zoneBottom - zoneTop).toInt().coerceAtLeast(180)
+            val pad = (targetW * 0.056f).toInt().coerceAtLeast(52)
+            val footerH = (targetH * 0.062f).toInt().coerceAtLeast(72)
+            val zoneTop = drawScaledRunningHeader(canvas, targetW, pad, article, style, palette, fonts)
+            val zoneBottom = (targetH - footerH - 20).toFloat()
 
+            // 2. Interior pages with granular photo anchor placements (corners, center middle, 2/3 span, circle inset, sides)
+            val hasCustomAnchor = page.photos.isNotEmpty() && (
+                page.imagePlacement == ImagePlacement.CORNER_TOP_LEFT ||
+                    page.imagePlacement == ImagePlacement.CORNER_TOP_RIGHT ||
+                    page.imagePlacement == ImagePlacement.CORNER_BOTTOM_LEFT ||
+                    page.imagePlacement == ImagePlacement.CORNER_BOTTOM_RIGHT ||
+                    page.imagePlacement == ImagePlacement.CENTER_MIDDLE ||
+                    page.imagePlacement == ImagePlacement.SPAN_TWO_THIRDS ||
+                    page.imagePlacement == ImagePlacement.CIRCLE_INSET ||
+                    page.imagePlacement == ImagePlacement.LEFT_ALIGNED ||
+                    page.imagePlacement == ImagePlacement.RIGHT_ALIGNED
+                )
+            if (hasCustomAnchor && page.photos.size == 1) {
+                GridPageRenderer.drawAnchoredPhotoWithText(
+                    canvas = canvas,
+                    w = targetW,
+                    h = targetH,
+                    zoneTop = zoneTop,
+                    zoneBottom = zoneBottom,
+                    pad = pad,
+                    page = page,
+                    style = style,
+                    palette = palette,
+                    fontPair = fontPair,
+                    fonts = fonts,
+                    bitmaps = pageBitmaps
+                )
+                GridPageRenderer.drawFolioFooter(canvas, targetW, targetH, pad, footerH, article, style, palette, fonts, page.pageNumber, totalPages)
+                return bitmap
+            }
+
+            // 3. Interior pages with 3-col, 4-col, or split-hybrid (1->2, 1->3, 2->1) grids
+            val hasAdvancedColumns = page.photos.isEmpty() && page.columnLayout != ColumnLayoutMode.SINGLE
+            if (hasAdvancedColumns) {
+                GridPageRenderer.drawMultiColumnText(
+                    canvas = canvas,
+                    elements = page.allTextElements(),
+                    left = pad.toFloat(),
+                    top = zoneTop,
+                    widthPx = targetW - pad * 2,
+                    heightPx = (zoneBottom - zoneTop).toInt().coerceAtLeast(180),
+                    mode = page.columnLayout,
+                    palette = palette,
+                    fontPair = fontPair,
+                    fonts = fonts,
+                    bodyFontSize = page.bodyFontSizePx,
+                    openingStyle = page.openingPresentation,
+                    isCover = false
+                )
+                GridPageRenderer.drawFolioFooter(canvas, targetW, targetH, pad, footerH, article, style, palette, fonts, page.pageNumber, totalPages)
+                return bitmap
+            }
+
+            // 4. Existing specialized interior archetypes (Collage, Split Photo/Text, Large Photo, Pull Quote)
+            //    rendered onto virtual 1080×1350 frame cleanly scaled to fill targetW × targetH.
+            canvas.save()
+            val scaleX = targetW.toFloat() / W.toFloat()
+            val scaleY = targetH.toFloat() / H.toFloat()
+            val scale = minOf(scaleX, scaleY)
+            val tx = (targetW - W * scale) * 0.5f
+            val ty = (targetH - H * scale) * 0.5f
+            canvas.translate(tx, ty)
+            canvas.scale(scale, scale)
+
+            val legacyTop = 88f
+            val legacyH = (FOOTER_Y - 22f - legacyTop).toInt().coerceAtLeast(180)
             when (page.archetype) {
-                PageArchetype.COVER -> drawCoverContent(canvas, page, style, palette, fontPair, fonts, zoneTop, zoneH, pageBitmaps)
-                PageArchetype.COLLAGE -> drawCollagePage(canvas, page, style, palette, fontPair, fonts, zoneTop, zoneH, pageBitmaps)
-                PageArchetype.SPLIT_PHOTO_TEXT -> drawSplitPhotoText(canvas, page, style, palette, fontPair, fonts, zoneTop, zoneH, pageBitmaps)
-                PageArchetype.LARGE_PHOTO -> drawLargePhotoPage(canvas, page, style, palette, fontPair, fonts, zoneTop, zoneH, pageBitmaps)
-                PageArchetype.TWO_COLUMN -> drawTwoColumnPage(canvas, page, palette, fontPair, fonts, zoneTop, zoneH)
-                PageArchetype.PULL_QUOTE -> drawPullQuotePage(canvas, page, palette, fontPair, fonts, zoneTop, zoneH)
-                PageArchetype.OPENING,
-                PageArchetype.SINGLE_COLUMN,
-                PageArchetype.CLOSING -> drawSingleColumnPage(canvas, page, palette, fontPair, fonts, zoneTop, zoneH)
+                PageArchetype.COLLAGE -> drawCollagePage(canvas, page, style, palette, fontPair, fonts, legacyTop, legacyH, pageBitmaps)
+                PageArchetype.SPLIT_PHOTO_TEXT -> drawSplitPhotoText(canvas, page, style, palette, fontPair, fonts, legacyTop, legacyH, pageBitmaps)
+                PageArchetype.LARGE_PHOTO -> drawLargePhotoPage(canvas, page, style, palette, fontPair, fonts, legacyTop, legacyH, pageBitmaps)
+                PageArchetype.TWO_COLUMN -> drawTwoColumnPage(canvas, page, palette, fontPair, fonts, legacyTop, legacyH)
+                PageArchetype.PULL_QUOTE -> drawPullQuotePage(canvas, page, palette, fontPair, fonts, legacyTop, legacyH)
+                else -> drawSingleColumnPage(canvas, page, palette, fontPair, fonts, legacyTop, legacyH)
             }
-
-            drawFooter(canvas, article, style, palette, fonts, page.pageNumber, totalPages)
+            canvas.restore()
+            GridPageRenderer.drawFolioFooter(canvas, targetW, targetH, pad, footerH, article, style, palette, fonts, page.pageNumber, totalPages)
         } finally {
             pageBitmaps.values.forEach { it.recycle() }
         }
         return bitmap
+    }
+
+    private fun drawScaledRunningHeader(
+        canvas: Canvas,
+        w: Int,
+        pad: Int,
+        article: AnalyzedArticle,
+        style: EditorialStylePreset,
+        palette: EditorialPalette,
+        fonts: BundledEditorialFonts
+    ): Float {
+        val y = pad * 0.85f
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.uiBoldTypeface()
+            textSize = 18f
+            color = palette.mutedArgb.toInt()
+            letterSpacing = 0.18f
+        }
+        val leftTxt = "${style.mastheadText}  ·  ${article.categoryName?.uppercase() ?: "NHẬT KÝ"}"
+        val rightTxt = article.title.uppercase().take(32)
+        canvas.drawText(leftTxt, pad.toFloat(), y, p)
+        canvas.drawText(rightTxt, w - pad - p.measureText(rightTxt), y, p.apply { typeface = fonts.uiRegularTypeface() })
+        canvas.drawLine(pad.toFloat(), y + 14f, (w - pad).toFloat(), y + 14f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = palette.ruleArgb.toInt(); strokeWidth = 1.4f
+        })
+        return y + 38f
     }
 
     // ─────────────────────────────────────────────────────────────────────────

@@ -15,14 +15,22 @@ object PaginationEngine {
         EditorialConstants.PAGE_HEIGHT - EditorialConstants.RUNNING_HEADER_HEIGHT - EditorialConstants.FOOTER_ZONE_HEIGHT - 36 // 1156
     private const val COVER_ZONE_HEIGHT = 960
 
+    private var activeContentWidth: Int = CONTENT_WIDTH
+    private var activeInteriorHeight: Int = INTERIOR_ZONE_HEIGHT
+    private var activeCoverHeight: Int = COVER_ZONE_HEIGHT
+
     fun paginate(
         article: AnalyzedArticle,
         style: EditorialStylePreset,
         fontPair: EditorialFontPair,
         layoutVariant: Int,
         measurer: EditorialTextMeasurer,
-        pageOverrides: Map<Int, PageEditOverride> = emptyMap()
+        pageOverrides: Map<Int, PageEditOverride> = emptyMap(),
+        pageFormat: EditorialPageFormat = EditorialPageFormat.A4_PRINT
     ): List<MagazinePageSpec> {
+        activeContentWidth = pageFormat.widthPx - EditorialConstants.DEFAULT_PADDING_X * 2
+        activeInteriorHeight = pageFormat.heightPx - EditorialConstants.RUNNING_HEADER_HEIGHT - EditorialConstants.FOOTER_ZONE_HEIGHT - 36
+        activeCoverHeight = (pageFormat.heightPx * 0.72f).toInt().coerceAtLeast(COVER_ZONE_HEIGHT)
         val working = article.elements.filterNot {
             (it is ContentElement.Paragraph && it.rawText.isBlank()) ||
                 (it is ContentElement.Heading && it.rawText.isBlank()) ||
@@ -125,18 +133,30 @@ object PaginationEngine {
         // 3. Rebalance final page if it ended up with a tiny lonely text snippet
         val rebalanced = rebalanceOrphanClosing(rawPages, style, fontPair, measurer)
 
-        // 4. Finalize page numbers, closing marker, and explicit overrides
+        // 4. Finalize page numbers, closing marker, and explicit overrides (supports 1-4 & split-hybrid columns!)
         return rebalanced.mapIndexed { idx, spec ->
             val ov = pageOverrides[idx]
             val finalArchetype = ov?.archetypeOverride ?: spec.archetype
             val finalPlacement = ov?.imagePlacementOverride ?: spec.imagePlacement
-            val finalCols = (ov?.columnCountOverride ?: spec.columnCount).coerceIn(1, 2)
+            val defaultMode = if (spec.columnCount >= 2 || idx == 0) style.defaultColumnLayout else spec.columnLayout
+            val finalColumnLayout = ov?.columnLayoutOverride ?: when {
+                ov?.columnCountOverride == 4 -> ColumnLayoutMode.FOUR
+                ov?.columnCountOverride == 3 -> ColumnLayoutMode.THREE
+                ov?.columnCountOverride == 2 -> ColumnLayoutMode.TWO
+                ov?.columnCountOverride == 1 -> ColumnLayoutMode.SINGLE
+                ov?.archetypeOverride == PageArchetype.TWO_COLUMN -> ColumnLayoutMode.TWO
+                else -> defaultMode
+            }
+            val finalCols = finalColumnLayout.maxColumns.coerceIn(1, 4)
             val finalOpening = ov?.openingStyleOverride ?: spec.openingPresentation
+            val finalPhotoSize = ov?.photoSizeOverride ?: spec.photoSize
             spec.copy(
                 pageNumber = idx + 1,
                 archetype = finalArchetype,
                 imagePlacement = finalPlacement,
                 columnCount = finalCols,
+                columnLayout = finalColumnLayout,
+                photoSize = finalPhotoSize,
                 openingPresentation = finalOpening,
                 photoOnLeft = ov?.photoOnLeft ?: spec.photoOnLeft,
                 photoCrops = ov?.photoCrops ?: spec.photoCrops,
@@ -156,25 +176,49 @@ object PaginationEngine {
     ): MagazinePageSpec {
         val coverPlacement = override?.imagePlacementOverride ?: rotateCoverPlacement(style.preferredCoverPlacement, layoutVariant)
         val first = queue.firstOrNull()
-        val bodySize = 28f
+        val coverColMode = override?.columnLayoutOverride ?: style.defaultColumnLayout
+        val bodySize = when (coverColMode.maxColumns) {
+            4 -> 21.5f
+            3 -> 23f
+            2 -> 25f
+            else -> 27f
+        }
+        val coverCols = coverColMode.maxColumns
+        val effectiveTextBudget = when (style.coverTemplate) {
+            CoverTemplate.VOGUE_FULLBLEED -> 220
+            CoverTemplate.BOX_FRAME_SPINE -> 280
+            CoverTemplate.CEREAL_GALLERY_MAT -> 300
+            CoverTemplate.NATGEO_FRAME_DARK -> 280
+            CoverTemplate.TYPO_MONUMENTAL -> 380
+            else -> (activeCoverHeight - 400).coerceAtLeast(240)
+        }
 
         if (first is ContentElement.Photo) {
             queue.removeFirst()
             val photo = first.photo
-            val captionH = measurer.measureCaptionHeight(photo.caption, CONTENT_WIDTH, fontPair)
-            val heroMinH = if (coverPlacement == ImagePlacement.TEXT_OVERLAY) 720 else 440
-            val textBudget = (COVER_ZONE_HEIGHT - heroMinH - captionH - 28).coerceAtLeast(180)
-            val trailing = takeElementsToFit(queue, CONTENT_WIDTH, textBudget, bodySize, fontPair, measurer, allowOpeningDropCap = true)
+            val captionH = measurer.measureCaptionHeight(photo.caption, activeContentWidth, fontPair)
+            val heroMinH = if (coverPlacement == ImagePlacement.TEXT_OVERLAY) (activeCoverHeight * 0.68f).toInt() else 420
+            val textBudget = if (style.coverTemplate == CoverTemplate.EDITORIAL_ANATOMY_3COL ||
+                style.coverTemplate == CoverTemplate.NEWSPAPER_BROADSHEET ||
+                style.coverTemplate == CoverTemplate.FOOD_LIFESTYLE_GRID
+            ) {
+                (effectiveTextBudget * coverCols.coerceAtMost(3) * 0.72f).toInt().coerceAtLeast(220)
+            } else {
+                (activeCoverHeight - heroMinH - captionH - 28).coerceAtLeast(180).coerceAtMost(effectiveTextBudget + 160)
+            }
+            val trailing = takeElementsToFit(queue, (activeContentWidth / coverCols.coerceAtLeast(1)).coerceAtLeast(220), textBudget, bodySize, fontPair, measurer, allowOpeningDropCap = true)
             return MagazinePageSpec(
                 pageNumber = 1,
                 archetype = PageArchetype.COVER,
                 imagePlacement = coverPlacement,
                 openingPresentation = openingStyle,
-                columnCount = 1,
+                columnCount = coverCols,
+                columnLayout = coverColMode,
                 photoOnLeft = true,
                 photos = listOf(photo),
                 trailingElements = trailing,
-                bodyFontSizePx = bodySize
+                bodyFontSizePx = bodySize,
+                photoSize = override?.photoSizeOverride ?: PhotoSizePreset.LARGE
             )
         }
 
@@ -184,7 +228,7 @@ object PaginationEngine {
             val leadCandidates = (0 until photoIdx).map { queue.elementAt(it) }
                 .filterNot { it is ContentElement.Divider }
             val leadH = leadCandidates.sumOf {
-                measurer.measureElementHeight(it, CONTENT_WIDTH, bodySize, fontPair, isOpeningDropCap = it is ContentElement.Paragraph && it.isOpening)
+                measurer.measureElementHeight(it, activeContentWidth, bodySize, fontPair, isOpeningDropCap = it is ContentElement.Paragraph && it.isOpening)
             }
             if (leadH <= 320) {
                 val lead = mutableListOf<ContentElement>()
@@ -193,37 +237,43 @@ object PaginationEngine {
                     if (el !is ContentElement.Divider) lead.add(el)
                 }
                 val photo = (queue.removeFirst() as ContentElement.Photo).photo
-                val captionH = measurer.measureCaptionHeight(photo.caption, CONTENT_WIDTH, fontPair)
-                val remBudget = (COVER_ZONE_HEIGHT - leadH - 440 - captionH - 48).coerceAtLeast(0)
+                val captionH = measurer.measureCaptionHeight(photo.caption, activeContentWidth, fontPair)
+                val remBudget = (activeCoverHeight - leadH - 420 - captionH - 48).coerceAtLeast(0)
                 val trailing = if (remBudget >= 140 && queue.firstOrNull() !is ContentElement.Photo) {
-                    takeElementsToFit(queue, CONTENT_WIDTH, remBudget, bodySize, fontPair, measurer, allowSplit = false)
+                    takeElementsToFit(queue, activeContentWidth, remBudget, bodySize, fontPair, measurer, allowSplit = false)
                 } else emptyList()
                 return MagazinePageSpec(
                     pageNumber = 1,
                     archetype = PageArchetype.COVER,
                     imagePlacement = if (coverPlacement == ImagePlacement.TEXT_OVERLAY) ImagePlacement.FULL_WIDTH else coverPlacement,
                     openingPresentation = openingStyle,
-                    columnCount = 1,
+                    columnCount = coverCols,
+                    columnLayout = coverColMode,
                     photoOnLeft = true,
                     leadElements = lead,
                     photos = listOf(photo),
                     trailingElements = trailing,
-                    bodyFontSizePx = bodySize
+                    bodyFontSizePx = bodySize,
+                    photoSize = override?.photoSizeOverride ?: PhotoSizePreset.LARGE
                 )
             }
         }
 
-        // Typography cover — preserves 100% of opening text!
-        val items = takeElementsToFit(queue, CONTENT_WIDTH, COVER_ZONE_HEIGHT, bodySize, fontPair, measurer, allowOpeningDropCap = openingStyle == OpeningPresentation.DROP_CAP)
+        // Typography / Multi-column cover — preserves 100% of opening text!
+        val colW = (activeContentWidth - (coverCols - 1) * 28) / coverCols.coerceAtLeast(1)
+        val totalBudget = (activeCoverHeight * coverCols.coerceAtMost(3) * 0.85f).toInt().coerceAtLeast(activeCoverHeight)
+        val items = takeElementsToFit(queue, colW.coerceAtLeast(200), totalBudget, bodySize, fontPair, measurer, allowOpeningDropCap = openingStyle == OpeningPresentation.DROP_CAP)
         return MagazinePageSpec(
             pageNumber = 1,
             archetype = PageArchetype.COVER,
-            imagePlacement = ImagePlacement.CENTERED,
+            imagePlacement = coverPlacement,
             openingPresentation = openingStyle,
-            columnCount = 1,
+            columnCount = coverCols,
+            columnLayout = coverColMode,
             photoOnLeft = true,
             trailingElements = items,
-            bodyFontSizePx = bodySize
+            bodyFontSizePx = bodySize,
+            photoSize = override?.photoSizeOverride ?: PhotoSizePreset.LARGE
         )
     }
 
@@ -347,15 +397,21 @@ object PaginationEngine {
         }
 
         val hasPhotoSoon = queue.indexOfFirst { it is ContentElement.Photo }
-        val wantsTwoCol = (override?.columnCountOverride ?: style.preferredColumns) == 2 ||
-            (override?.archetypeOverride == PageArchetype.TWO_COLUMN)
-        val bodySize = if (wantsTwoCol) 25f else 28f
+        val desiredMode = override?.columnLayoutOverride ?: style.defaultColumnLayout
+        val wantsMultiCol = desiredMode != ColumnLayoutMode.SINGLE ||
+            override?.archetypeOverride == PageArchetype.TWO_COLUMN
+        val bodySize = when (desiredMode.maxColumns) {
+            4 -> 20.5f
+            3 -> 22.5f
+            2 -> 24.5f
+            else -> 27.5f
+        }
 
         // Pair short leading text with the immediately following photo so the page stays full!
-        if (hasPhotoSoon in 1..3 && !wantsTwoCol) {
+        if (hasPhotoSoon in 1..3 && !wantsMultiCol) {
             val leadList = (0 until hasPhotoSoon).map { queue.elementAt(it) }
                 .filterNot { it is ContentElement.Divider }
-            val leadH = leadList.sumOf { measurer.measureElementHeight(it, CONTENT_WIDTH, bodySize, fontPair) }
+            val leadH = leadList.sumOf { measurer.measureElementHeight(it, activeContentWidth, bodySize, fontPair) }
             if (leadH in 1..480) {
                 val lead = mutableListOf<ContentElement>()
                 repeat(hasPhotoSoon) {
@@ -363,50 +419,56 @@ object PaginationEngine {
                     if (el !is ContentElement.Divider) lead.add(el)
                 }
                 val photo = (queue.removeFirst() as ContentElement.Photo).photo
-                val captionH = measurer.measureCaptionHeight(photo.caption, CONTENT_WIDTH, fontPair)
-                val remForTrail = (INTERIOR_ZONE_HEIGHT - leadH - 420 - captionH - 56).coerceAtLeast(0)
+                val captionH = measurer.measureCaptionHeight(photo.caption, activeContentWidth, fontPair)
+                val remForTrail = (activeInteriorHeight - leadH - 420 - captionH - 56).coerceAtLeast(0)
                 val trail = if (remForTrail >= 150 && queue.firstOrNull() != null && queue.firstOrNull() !is ContentElement.Photo) {
-                    takeElementsToFit(queue, CONTENT_WIDTH, remForTrail, bodySize, fontPair, measurer, allowSplit = false)
+                    takeElementsToFit(queue, activeContentWidth, remForTrail, bodySize, fontPair, measurer, allowSplit = false)
                 } else emptyList()
                 return MagazinePageSpec(
                     pageNumber = pageIdx + 1,
                     archetype = PageArchetype.LARGE_PHOTO,
                     imagePlacement = override?.imagePlacementOverride ?: ImagePlacement.INTERLEAVED,
                     openingPresentation = openingStyle,
-                    columnCount = 1,
+                    columnCount = desiredMode.maxColumns,
+                    columnLayout = desiredMode,
                     photoOnLeft = photoOnLeft,
                     leadElements = lead,
                     photos = listOf(photo),
                     trailingElements = trail,
-                    bodyFontSizePx = bodySize
+                    bodyFontSizePx = bodySize,
+                    photoSize = override?.photoSizeOverride ?: PhotoSizePreset.LARGE
                 )
             }
         }
 
-        // Pure text page — 2-column newspaper or 1-column editorial essay
-        val estTextRunHeight = measureUpcomingTextHeight(queue, CONTENT_WIDTH, bodySize, fontPair, measurer)
-        val useTwoColumns = wantsTwoCol ||
-            (override?.columnCountOverride == null && estTextRunHeight > INTERIOR_ZONE_HEIGHT * 0.85f && layoutVariant % 2 == 0)
+        // Multi-column (2/3/4 or split-hybrid) OR 1-column editorial essay
+        val estTextRunHeight = measureUpcomingTextHeight(queue, activeContentWidth, bodySize, fontPair, measurer)
+        val useMultiCol = wantsMultiCol ||
+            (override?.columnLayoutOverride == null && override?.columnCountOverride == null &&
+                estTextRunHeight > activeInteriorHeight * 0.85f && layoutVariant % 2 == 0)
 
-        if (useTwoColumns) {
-            val colW = (CONTENT_WIDTH - 44) / 2
-            val totalTwoColBudget = (INTERIOR_ZONE_HEIGHT - 24) * 2
-            val items = takeElementsToFit(queue, colW, totalTwoColBudget, 24.5f, fontPair, measurer, allowSplit = true)
+        if (useMultiCol) {
+            val effectiveMode = if (desiredMode == ColumnLayoutMode.SINGLE) ColumnLayoutMode.TWO else desiredMode
+            val maxCols = effectiveMode.maxColumns
+            val colW = ((activeContentWidth - (maxCols - 1) * 30) / maxCols).coerceAtLeast(180)
+            val totalBudget = ((activeInteriorHeight - 28) * maxCols * 0.88f).toInt()
+            val items = takeElementsToFit(queue, colW, totalBudget, bodySize, fontPair, measurer, allowSplit = true)
             val totalActualChars = items.sumOf { elementCharCount(it) }
-            val actualCols = if (totalActualChars >= 360) 2 else 1
+            val actualMode = if (totalActualChars >= 300 || override?.columnLayoutOverride != null) effectiveMode else ColumnLayoutMode.SINGLE
             return MagazinePageSpec(
                 pageNumber = pageIdx + 1,
-                archetype = if (actualCols == 2) PageArchetype.TWO_COLUMN else PageArchetype.SINGLE_COLUMN,
-                imagePlacement = ImagePlacement.CENTERED,
+                archetype = if (actualMode != ColumnLayoutMode.SINGLE) PageArchetype.TWO_COLUMN else PageArchetype.SINGLE_COLUMN,
+                imagePlacement = override?.imagePlacementOverride ?: ImagePlacement.CENTERED,
                 openingPresentation = openingStyle,
-                columnCount = actualCols,
+                columnCount = actualMode.maxColumns,
+                columnLayout = actualMode,
                 photoOnLeft = true,
                 trailingElements = items,
-                bodyFontSizePx = if (actualCols == 2) 24.5f else 28f
+                bodyFontSizePx = if (actualMode != ColumnLayoutMode.SINGLE) bodySize else 27.5f
             )
         }
 
-        val items = takeElementsToFit(queue, CONTENT_WIDTH, INTERIOR_ZONE_HEIGHT, bodySize, fontPair, measurer, allowSplit = true)
+        val items = takeElementsToFit(queue, activeContentWidth, activeInteriorHeight, bodySize, fontPair, measurer, allowSplit = true)
         val hasOnlyQuote = items.isNotEmpty() && items.all { it is ContentElement.Quote || it is ContentElement.Divider }
         return MagazinePageSpec(
             pageNumber = pageIdx + 1,
@@ -414,6 +476,7 @@ object PaginationEngine {
             imagePlacement = ImagePlacement.CENTERED,
             openingPresentation = openingStyle,
             columnCount = 1,
+            columnLayout = ColumnLayoutMode.SINGLE,
             photoOnLeft = true,
             trailingElements = items,
             bodyFontSizePx = if (hasOnlyQuote) 34f else bodySize
