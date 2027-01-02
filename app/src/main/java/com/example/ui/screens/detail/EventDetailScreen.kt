@@ -99,12 +99,18 @@ import kotlinx.coroutines.withContext
 import com.example.R
 import com.example.data.local.EventWithCategory
 import com.example.data.storage.PhotoExportHelper
+import com.example.ui.components.ArticlePhotoShape
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DeleteEventConfirmDialog
 import com.example.ui.components.EditorialRichArticleBody
 import com.example.ui.components.FullScreenPhotoViewerDialog
 import com.example.ui.components.ImportanceBadge
+import com.example.ui.components.NaturalAspectPhotoImage
 import com.example.ui.components.ReaderTypographyControlsBar
+import com.example.ui.components.RoundedArticlePhotoFrame
+import com.example.ui.components.articlePhotoBorderColor
+import com.example.ui.components.articlePhotoShadowElevation
+import com.example.ui.components.rememberArticlePhotoInfo
 import androidx.compose.ui.graphics.toArgb
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.MementoRichText
@@ -363,7 +369,7 @@ fun EventDetailScreen(
                             .fillMaxWidth()
                             .widthIn(max = 680.dp)
                             .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         AnimatedVisibility(visible = showReaderSettings) {
                             ReaderTypographyControlsBar(
@@ -496,38 +502,22 @@ fun EventDetailScreen(
                         // Hero Cover Photo
                         val coverFile = heroPhotoFile
                         if (coverFile != null) {
-                            val heroRequest = remember(coverFile.path, context) {
-                                ImageRequest.Builder(context)
-                                    .data(coverFile)
-                                    .size(1200, 750)
-                                    .crossfade(true)
-                                    .build()
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 260.dp)
-                                    .aspectRatio(16f / 10f)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .border(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outlineVariant,
-                                        RoundedCornerShape(18.dp)
-                                    )
-                                    .clickable { previewPhotoIndex = 0 }
+                            val coverInfo = rememberArticlePhotoInfo(coverFile.absolutePath)
+                                ?: com.example.ui.components.ArticlePhotoInfo(coverFile, null, null)
+                            NaturalAspectPhotoImage(
+                                info = coverInfo,
+                                contentDescription = "Ảnh bìa bài viết",
+                                targetMaxPx = 1600,
+                                fallbackAspectRatio = 16f / 10f,
+                                onClick = { previewPhotoIndex = 0 },
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                AsyncImage(
-                                    model = heroRequest,
-                                    contentDescription = "Ảnh bìa bài viết",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
                                 if (event.attachments.size > 1) {
                                     Surface(
                                         color = Color.Black.copy(alpha = 0.62f),
                                         shape = RoundedCornerShape(999.dp),
                                         modifier = Modifier
-                                            .align(Alignment.BottomEnd)
+                                            .align(Alignment.TopEnd)
                                             .padding(10.dp)
                                     ) {
                                         Row(
@@ -645,25 +635,23 @@ fun EventDetailScreen(
                                                         .crossfade(true)
                                                         .build()
                                                 }
-                                                AsyncImage(
-                                                    model = tileRequest,
-                                                    contentDescription = "Ảnh kỷ niệm ${index + 1}",
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier
-                                                        .size(144.dp)
-                                                        .clip(RoundedCornerShape(14.dp))
-                                                        .border(
-                                                            1.dp,
-                                                            MaterialTheme.colorScheme.outlineVariant,
-                                                            RoundedCornerShape(14.dp)
-                                                        )
-                                                        .clickable { previewPhotoIndex = index }
-                                                )
+                                                RoundedArticlePhotoFrame(
+                                                    onClick = { previewPhotoIndex = index },
+                                                    modifier = Modifier.size(144.dp)
+                                                ) {
+                                                    AsyncImage(
+                                                        model = tileRequest,
+                                                        contentDescription = "Ảnh kỷ niệm ${index + 1}",
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                }
                                             } else {
                                                 Surface(
-                                                    shape = RoundedCornerShape(14.dp),
+                                                    shape = ArticlePhotoShape,
                                                     color = MaterialTheme.colorScheme.surfaceVariant,
-                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                                    border = BorderStroke(1.dp, articlePhotoBorderColor()),
+                                                    shadowElevation = articlePhotoShadowElevation(),
                                                     modifier = Modifier.size(144.dp)
                                                 ) {
                                                     Column(

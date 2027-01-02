@@ -36,6 +36,8 @@ data class EventEditorUiState(
     val isEditMode: Boolean = false,
     val isLoaded: Boolean = false,
     val isSaving: Boolean = false,
+    val isProcessingPhotos: Boolean = false,
+    val processingPhotoCount: Int = 0,
     val title: String = "",
     val titleError: String? = null,
     val description: String = "",
@@ -268,13 +270,30 @@ class EventEditorViewModel(
     }
 
     fun onPhotosPicked(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || _uiState.value.isProcessingPhotos) return
+        _uiState.update {
+            it.copy(
+                isProcessingPhotos = true,
+                processingPhotoCount = uris.size
+            )
+        }
         viewModelScope.launch {
-            val optimize = preferences?.settingsFlow?.first()?.isPhotoOptimizationEnabled ?: true
-            val savedPaths = repository.copyPickedPhotos(uris, optimize = optimize)
-            newlyCopiedTempPaths.addAll(savedPaths)
-            updateDraft { state ->
-                state.copy(attachments = (state.attachments + savedPaths).distinct())
+            try {
+                val optimize = preferences?.settingsFlow?.first()?.isPhotoOptimizationEnabled ?: true
+                val savedPaths = repository.copyPickedPhotos(uris, optimize = optimize)
+                if (savedPaths.isNotEmpty()) {
+                    newlyCopiedTempPaths.addAll(savedPaths)
+                    updateDraft { state ->
+                        state.copy(attachments = (state.attachments + savedPaths).distinct())
+                    }
+                }
+            } finally {
+                _uiState.update {
+                    it.copy(
+                        isProcessingPhotos = false,
+                        processingPhotoCount = 0
+                    )
+                }
             }
         }
     }
@@ -298,7 +317,7 @@ class EventEditorViewModel(
 
     fun saveEvent(onSaved: (Long) -> Unit) {
         val current = _uiState.value
-        if (current.isSaving) return
+        if (current.isSaving || current.isProcessingPhotos) return
 
         if (current.title.isBlank()) {
             _uiState.update { it.copy(titleError = "Vui lòng nhập tiêu đề sự kiện") }

@@ -50,6 +50,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextIndent
+import android.graphics.BitmapFactory
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -64,6 +66,154 @@ import com.example.util.RichTextBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+
+val ArticlePhotoCornerRadius: Dp = 16.dp
+val ArticlePhotoShape = RoundedCornerShape(ArticlePhotoCornerRadius)
+val ArticlePhotoVerticalSpacing: Dp = 12.dp
+
+data class ArticlePhotoInfo(
+    val file: File,
+    val widthPx: Int?,
+    val heightPx: Int?
+) {
+    val aspectRatio: Float?
+        get() {
+            val w = widthPx ?: return null
+            val h = heightPx ?: return null
+            if (w <= 0 || h <= 0) return null
+            return w.toFloat() / h.toFloat()
+        }
+}
+
+@Composable
+fun articlePhotoBorderColor(): Color {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (isDark) {
+        Color(0xFF394B66)
+    } else {
+        Color(0xFFD5DAE2)
+    }
+}
+
+@Composable
+fun articlePhotoShadowElevation(): Dp {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (isDark) 2.dp else 3.dp
+}
+
+suspend fun readArticlePhotoInfo(path: String?): ArticlePhotoInfo? {
+    if (path.isNullOrBlank()) return null
+    return withContext(Dispatchers.IO) {
+        val file = File(path).takeIf { it.exists() && it.isFile } ?: return@withContext null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        try {
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+        } catch (_: Exception) {
+        }
+        ArticlePhotoInfo(
+            file = file,
+            widthPx = bounds.outWidth.takeIf { it > 0 },
+            heightPx = bounds.outHeight.takeIf { it > 0 }
+        )
+    }
+}
+
+@Composable
+fun rememberArticlePhotoInfo(path: String?): ArticlePhotoInfo? {
+    val info by produceState<ArticlePhotoInfo?>(
+        initialValue = null,
+        key1 = path
+    ) {
+        value = readArticlePhotoInfo(path)
+    }
+    return info
+}
+
+@Composable
+fun RoundedArticlePhotoFrame(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val borderColor = articlePhotoBorderColor()
+    val elevation = articlePhotoShadowElevation()
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = ArticlePhotoShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, borderColor),
+            shadowElevation = elevation,
+            modifier = modifier
+        ) {
+            content()
+        }
+    } else {
+        Surface(
+            shape = ArticlePhotoShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, borderColor),
+            shadowElevation = elevation,
+            modifier = modifier
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+fun NaturalAspectPhotoImage(
+    info: ArticlePhotoInfo,
+    contentDescription: String,
+    targetMaxPx: Int = 1600,
+    fallbackAspectRatio: Float = 4f / 3f,
+    maxPortraitHeight: Dp = 520.dp,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    overlayContent: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {}
+) {
+    val context = LocalContext.current
+    val ratio = info.aspectRatio ?: fallbackAspectRatio
+    val isUltraTall = ratio < 0.6f
+    val targetW = info.widthPx?.coerceAtMost(targetMaxPx) ?: targetMaxPx
+    val targetH = info.heightPx?.coerceAtMost(targetMaxPx) ?: (targetMaxPx * 3 / 4)
+    val request = remember(info.file.path, targetW, targetH, context) {
+        ImageRequest.Builder(context)
+            .data(info.file)
+            .size(targetW, targetH)
+            .crossfade(true)
+            .build()
+    }
+    val frameModifier = if (isUltraTall) {
+        modifier
+            .fillMaxWidth()
+            .heightIn(max = maxPortraitHeight)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+    }
+    RoundedArticlePhotoFrame(
+        modifier = frameModifier,
+        onClick = onClick
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = if (isUltraTall) ContentScale.Fit else ContentScale.Crop,
+                modifier = if (isUltraTall) {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxPortraitHeight)
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            )
+            overlayContent()
+        }
+    }
+}
 
 @Composable
 fun EditorialRichArticleBody(
@@ -293,61 +443,34 @@ private fun InlineArticlePhotoBlock(
     caption: String,
     onClick: (() -> Unit)?
 ) {
-    val context = LocalContext.current
-    val existingFile by produceState<File?>(
-        initialValue = null,
-        key1 = path
-    ) {
-        value = if (path != null) {
-            withContext(Dispatchers.IO) {
-                File(path).takeIf { it.exists() && it.isFile }
-            }
-        } else {
-            null
-        }
-    }
+    val photoInfo = rememberArticlePhotoInfo(path)
 
+    // Parent EditorialRichArticleBody already applies 12.dp verticalArrangement spacing,
+    // so no extra vertical padding is added here.
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        val file = existingFile
-        val shape = RoundedCornerShape(14.dp)
-        if (file != null) {
-            val request = remember(file.path, context) {
-                ImageRequest.Builder(context)
-                    .data(file)
-                    .size(1200, 900)
-                    .crossfade(true)
-                    .build()
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .aspectRatio(4f / 3f)
-                    .clip(shape)
-                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                    .let { base -> if (onClick != null) base.clickable(onClick = onClick) else base }
-            ) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = caption.ifBlank { "Ảnh minh họa $oneBasedIndex" },
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+        val info = photoInfo
+        if (info != null) {
+            NaturalAspectPhotoImage(
+                info = info,
+                contentDescription = caption.ifBlank { "Ảnh minh họa $oneBasedIndex" },
+                targetMaxPx = 1600,
+                fallbackAspectRatio = 4f / 3f,
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth()
+            )
         } else {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(110.dp),
-                shape = shape,
+                shape = ArticlePhotoShape,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                border = BorderStroke(1.dp, articlePhotoBorderColor()),
+                shadowElevation = articlePhotoShadowElevation()
             ) {
                 Column(
                     modifier = Modifier
@@ -399,46 +522,50 @@ fun FeedPhotoShowcase(
     onPhotoClick: ((Int) -> Unit)? = null
 ) {
     if (photoFiles.isEmpty()) return
-    val shape = RoundedCornerShape(14.dp)
 
     when (photoFiles.size) {
         1 -> {
-            FeedPhotoTile(
-                file = photoFiles[0],
+            val singleInfo = rememberArticlePhotoInfo(photoFiles[0].absolutePath)
+            val displayInfo = singleInfo ?: ArticlePhotoInfo(photoFiles[0], null, null)
+            NaturalAspectPhotoImage(
+                info = displayInfo,
                 contentDescription = "Ảnh bài viết",
-                targetWidthPx = 960,
-                targetHeightPx = 540,
-                modifier = modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(shape)
-                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                    .let { base ->
-                        if (onPhotoClick != null) base.clickable { onPhotoClick(0) } else base
-                    }
+                targetMaxPx = 1280,
+                fallbackAspectRatio = 16f / 9f,
+                maxPortraitHeight = 420.dp,
+                onClick = if (onPhotoClick != null) {
+                    { onPhotoClick(0) }
+                } else {
+                    null
+                },
+                modifier = modifier.fillMaxWidth()
             )
         }
 
         2 -> {
             Row(
                 modifier = modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 photoFiles.take(2).forEachIndexed { idx, file ->
-                    FeedPhotoTile(
-                        file = file,
-                        contentDescription = "Ảnh bài viết ${idx + 1}",
-                        targetWidthPx = 540,
-                        targetHeightPx = 420,
+                    RoundedArticlePhotoFrame(
+                        onClick = if (onPhotoClick != null) {
+                            { onPhotoClick(idx) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .weight(1f)
-                            .height(142.dp)
-                            .clip(shape)
-                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                            .let { base ->
-                                if (onPhotoClick != null) base.clickable { onPhotoClick(idx) } else base
-                            }
-                    )
+                            .height(148.dp)
+                    ) {
+                        FeedPhotoTile(
+                            file = file,
+                            contentDescription = "Ảnh bài viết ${idx + 1}",
+                            targetWidthPx = 640,
+                            targetHeightPx = 480,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -448,73 +575,83 @@ fun FeedPhotoShowcase(
             Row(
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(168.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .height(176.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FeedPhotoTile(
-                    file = photoFiles[0],
-                    contentDescription = "Ảnh bài viết 1",
-                    targetWidthPx = 640,
-                    targetHeightPx = 520,
+                RoundedArticlePhotoFrame(
+                    onClick = if (onPhotoClick != null) {
+                        { onPhotoClick(0) }
+                    } else {
+                        null
+                    },
                     modifier = Modifier
                         .weight(1.35f)
                         .fillMaxHeight()
-                        .clip(shape)
-                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                        .let { base ->
-                            if (onPhotoClick != null) base.clickable { onPhotoClick(0) } else base
-                        }
-                )
+                ) {
+                    FeedPhotoTile(
+                        file = photoFiles[0],
+                        contentDescription = "Ảnh bài viết 1",
+                        targetWidthPx = 720,
+                        targetHeightPx = 560,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FeedPhotoTile(
-                        file = photoFiles[1],
-                        contentDescription = "Ảnh bài viết 2",
-                        targetWidthPx = 420,
-                        targetHeightPx = 300,
+                    RoundedArticlePhotoFrame(
+                        onClick = if (onPhotoClick != null) {
+                            { onPhotoClick(1) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
-                            .clip(shape)
-                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                            .let { base ->
-                                if (onPhotoClick != null) base.clickable { onPhotoClick(1) } else base
-                            }
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .clip(shape)
-                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                            .let { base ->
-                                if (onPhotoClick != null) base.clickable { onPhotoClick(2) } else base
-                            }
                     ) {
                         FeedPhotoTile(
-                            file = photoFiles[2],
-                            contentDescription = "Ảnh bài viết 3",
-                            targetWidthPx = 420,
-                            targetHeightPx = 300,
+                            file = photoFiles[1],
+                            contentDescription = "Ảnh bài viết 2",
+                            targetWidthPx = 480,
+                            targetHeightPx = 360,
                             modifier = Modifier.fillMaxSize()
                         )
-                        if (extraCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.52f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "+$extraCount",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
+                    }
+                    RoundedArticlePhotoFrame(
+                        onClick = if (onPhotoClick != null) {
+                            { onPhotoClick(2) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            FeedPhotoTile(
+                                file = photoFiles[2],
+                                contentDescription = "Ảnh bài viết 3",
+                                targetWidthPx = 480,
+                                targetHeightPx = 360,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (extraCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.52f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "+$extraCount",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

@@ -76,6 +76,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -140,6 +141,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -147,9 +150,14 @@ import com.example.R
 import com.example.data.local.CategoryEntity
 import com.example.data.local.ImportanceLevel
 import com.example.data.preferences.ReaderFontStyle
+import com.example.ui.components.ArticlePhotoShape
 import com.example.ui.components.DeleteEventConfirmDialog
 import com.example.ui.components.EditorialRichArticleBody
 import com.example.ui.components.FullScreenPhotoViewerDialog
+import com.example.ui.components.NaturalAspectPhotoImage
+import com.example.ui.components.articlePhotoBorderColor
+import com.example.ui.components.articlePhotoShadowElevation
+import com.example.ui.components.rememberArticlePhotoInfo
 import com.example.ui.theme.BeVietnamProFontFamily
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.CategoryIconMapper
@@ -604,7 +612,7 @@ fun EventEditorScreen(
                     ) {
                         Button(
                             onClick = { viewModel.saveEvent(onSaved) },
-                            enabled = !uiState.isSaving,
+                            enabled = !uiState.isSaving && !uiState.isProcessingPhotos,
                             shape = RoundedCornerShape(999.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -813,6 +821,7 @@ fun EventEditorScreen(
                             EditorToolbarIconButton(
                                 icon = Icons.Rounded.AddPhotoAlternate,
                                 contentDescription = "Thêm hoặc chèn ảnh",
+                                enabled = !uiState.isProcessingPhotos,
                                 testTag = "editor_add_photo_button",
                                 onClick = { launchPhotoPicker() }
                             )
@@ -1184,21 +1193,23 @@ fun EventEditorScreen(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(96.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .border(
-                                                    if (isPlacedInline) 1.5.dp else 1.dp,
-                                                    if (isPlacedInline) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.outlineVariant
-                                                    },
-                                                    RoundedCornerShape(14.dp)
-                                                )
-                                                .clickable(enabled = photoFile != null) { previewPhotoIndex = index }
+                                        Surface(
+                                            onClick = { if (photoFile != null) previewPhotoIndex = index },
+                                            enabled = photoFile != null,
+                                            shape = ArticlePhotoShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                            border = BorderStroke(
+                                                if (isPlacedInline) 1.5.dp else 1.dp,
+                                                if (isPlacedInline) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    articlePhotoBorderColor()
+                                                }
+                                            ),
+                                            shadowElevation = articlePhotoShadowElevation(),
+                                            modifier = Modifier.size(96.dp)
                                         ) {
+                                            Box(modifier = Modifier.fillMaxSize()) {
                                             if (photoFile != null) {
                                                 val tileRequest = remember(photoFile.path, context) {
                                                     ImageRequest.Builder(context)
@@ -1247,6 +1258,7 @@ fun EventEditorScreen(
                                                     modifier = Modifier.size(15.dp)
                                                 )
                                             }
+                                        }
                                         }
 
                                         if (!isPreviewMode) {
@@ -1502,6 +1514,54 @@ fun EventEditorScreen(
             onDismiss = { previewPhotoIndex = -1 }
         )
     }
+
+    if (uiState.isProcessingPhotos) {
+        Dialog(
+            onDismissRequest = {},
+            properties = DialogProperties(
+                dismissOnBackPress = false,
+                dismissOnClickOutside = false
+            )
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 6.dp,
+                modifier = Modifier.testTag("editor_photo_processing_dialog")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(32.dp),
+                        strokeWidth = 3.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Đang xử lý ảnh...",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val count = uiState.processingPhotoCount
+                        Text(
+                            text = if (count > 1) {
+                                "Đang tối ưu $count ảnh và đóng dấu Dansary"
+                            } else {
+                                "Đang tối ưu dung lượng và đóng dấu Dansary"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1517,19 +1577,7 @@ private fun InlineEditorPhotoCard(
     onMoveDown: () -> Unit,
     onRemoveFromInline: () -> Unit
 ) {
-    val context = LocalContext.current
-    val existingFile by produceState<File?>(
-        initialValue = null,
-        key1 = photoPath
-    ) {
-        value = if (photoPath != null) {
-            withContext(Dispatchers.IO) {
-                File(photoPath).takeIf { it.exists() && it.isFile }
-            }
-        } else {
-            null
-        }
-    }
+    val photoInfo = rememberArticlePhotoInfo(photoPath)
 
     Surface(
         modifier = Modifier
@@ -1592,36 +1640,23 @@ private fun InlineEditorPhotoCard(
                 }
             }
 
-            val file = existingFile
-            val shape = RoundedCornerShape(12.dp)
-            if (file != null) {
-                val req = remember(file.path, context) {
-                    ImageRequest.Builder(context)
-                        .data(file)
-                        .size(1000, 750)
-                        .crossfade(true)
-                        .build()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .aspectRatio(4f / 3f)
-                        .clip(shape)
-                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                        .clickable(onClick = onPhotoClick)
-                ) {
-                    AsyncImage(
-                        model = req,
-                        contentDescription = caption.ifBlank { "Ảnh minh họa $oneBasedIndex" },
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+            val info = photoInfo
+            if (info != null) {
+                NaturalAspectPhotoImage(
+                    info = info,
+                    contentDescription = caption.ifBlank { "Ảnh minh họa $oneBasedIndex" },
+                    targetMaxPx = 1280,
+                    fallbackAspectRatio = 4f / 3f,
+                    maxPortraitHeight = 420.dp,
+                    onClick = onPhotoClick,
+                    modifier = Modifier.fillMaxWidth()
+                )
             } else {
                 Surface(
-                    shape = shape,
+                    shape = ArticlePhotoShape,
                     color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, articlePhotoBorderColor()),
+                    shadowElevation = articlePhotoShadowElevation(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(100.dp)

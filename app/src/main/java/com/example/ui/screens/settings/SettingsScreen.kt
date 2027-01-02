@@ -224,7 +224,7 @@ fun SettingsScreen(
                             icon = Icons.Rounded.PhotoSizeSelectLarge,
                             title = "Tối ưu dung lượng ảnh đính kèm",
                             subtitle = if (uiState.settings.isPhotoOptimizationEnabled) {
-                                "Tự động thu gọn ảnh quá lớn (tối đa 2048px) giúp chạy mượt và sao lưu nhẹ hơn"
+                                "Tự động thu gọn (tối đa 1600px, mục tiêu ≤400KB JPEG), xoay đúng EXIF và đóng dấu Dansary"
                             } else {
                                 "Giữ nguyên tệp ảnh gốc khi đính kèm sự kiện mới"
                             },

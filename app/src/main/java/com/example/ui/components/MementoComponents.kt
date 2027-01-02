@@ -540,7 +540,9 @@ fun EventCard(
                         } else {
                             null
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
                     )
                 }
 

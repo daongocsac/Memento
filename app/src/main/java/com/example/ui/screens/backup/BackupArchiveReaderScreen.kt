@@ -103,8 +103,15 @@ import com.example.data.local.EventWithCategory
 import com.example.data.preferences.ReaderFontStyle
 import com.example.data.preferences.ReaderTextSize
 import com.example.data.storage.BackupArchiveNaming
+import com.example.ui.components.ArticlePhotoInfo
+import com.example.ui.components.ArticlePhotoShape
 import com.example.ui.components.EditorialRichArticleBody
+import com.example.ui.components.NaturalAspectPhotoImage
 import com.example.ui.components.ReaderTypographyControlsBar
+import com.example.ui.components.RoundedArticlePhotoFrame
+import com.example.ui.components.articlePhotoBorderColor
+import com.example.ui.components.articlePhotoShadowElevation
+import com.example.ui.components.rememberArticlePhotoInfo
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.MementoRichText
 import com.example.data.storage.PhotoExportHelper
@@ -926,33 +933,16 @@ private fun ArchiveEventDetailContent(
             // Hero Cover Photo
             val coverFile = availablePhotoFiles.firstOrNull()
             if (coverFile != null) {
-                val heroRequest = remember(coverFile.path, context) {
-                    ImageRequest.Builder(context)
-                        .data(coverFile)
-                        .size(1200, 750)
-                        .crossfade(true)
-                        .build()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .aspectRatio(16f / 10f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(18.dp)
-                        )
-                        .clickable { previewPhotoIndex = 0 }
-                ) {
-                    AsyncImage(
-                        model = heroRequest,
-                        contentDescription = "Ảnh bìa bản sao lưu",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                val coverInfo = rememberArticlePhotoInfo(coverFile.absolutePath)
+                    ?: ArticlePhotoInfo(coverFile, null, null)
+                NaturalAspectPhotoImage(
+                    info = coverInfo,
+                    contentDescription = "Ảnh bìa bản sao lưu",
+                    targetMaxPx = 1600,
+                    fallbackAspectRatio = 16f / 10f,
+                    onClick = { previewPhotoIndex = 0 },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Borderless Editorial Article Body
@@ -1059,25 +1049,23 @@ private fun ArchiveEventDetailContent(
                                             .crossfade(true)
                                             .build()
                                     }
-                                    AsyncImage(
-                                        model = tileRequest,
-                                        contentDescription = "Ảnh bản sao lưu ${index + 1}",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(144.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .border(
-                                                1.dp,
-                                                MaterialTheme.colorScheme.outlineVariant,
-                                                RoundedCornerShape(14.dp)
-                                            )
-                                            .clickable { previewPhotoIndex = index }
-                                    )
+                                    RoundedArticlePhotoFrame(
+                                        onClick = { previewPhotoIndex = index },
+                                        modifier = Modifier.size(144.dp)
+                                    ) {
+                                        AsyncImage(
+                                            model = tileRequest,
+                                            contentDescription = "Ảnh bản sao lưu ${index + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 } else {
                                     Surface(
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = ArticlePhotoShape,
                                         color = MaterialTheme.colorScheme.surfaceVariant,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        border = BorderStroke(1.dp, articlePhotoBorderColor()),
+                                        shadowElevation = articlePhotoShadowElevation(),
                                         modifier = Modifier.size(144.dp)
                                     ) {
                                         Column(
