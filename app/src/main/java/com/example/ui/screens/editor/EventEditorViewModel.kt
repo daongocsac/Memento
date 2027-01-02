@@ -269,7 +269,10 @@ class EventEditorViewModel(
         updateDraft { it.copy(importance = importance) }
     }
 
-    fun onPhotosPicked(uris: List<Uri>) {
+    fun onPhotosPicked(
+        uris: List<Uri>,
+        onPhotosSaved: ((List<Pair<Int, String>>) -> Unit)? = null
+    ) {
         if (uris.isEmpty() || _uiState.value.isProcessingPhotos) return
         _uiState.update {
             it.copy(
@@ -283,8 +286,19 @@ class EventEditorViewModel(
                 val savedPaths = repository.copyPickedPhotos(uris, optimize = optimize)
                 if (savedPaths.isNotEmpty()) {
                     newlyCopiedTempPaths.addAll(savedPaths)
+                    var mergedList: List<String> = emptyList()
                     updateDraft { state ->
-                        state.copy(attachments = (state.attachments + savedPaths).distinct())
+                        mergedList = (state.attachments + savedPaths).distinct()
+                        state.copy(attachments = mergedList)
+                    }
+                    if (onPhotosSaved != null) {
+                        val addedIndexed = savedPaths.distinct().mapNotNull { path ->
+                            val idx = mergedList.indexOf(path)
+                            if (idx >= 0) (idx + 1) to path else null
+                        }
+                        if (addedIndexed.isNotEmpty()) {
+                            onPhotosSaved(addedIndexed)
+                        }
                     }
                 }
             } finally {

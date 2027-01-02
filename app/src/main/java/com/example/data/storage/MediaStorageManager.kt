@@ -78,7 +78,7 @@ class MediaStorageManager(private val context: Context) : PhotoStorage {
      * 2. Apply EXIF orientation (rotate/flip upright)
      * 3. Flatten transparency onto white (if any) for clean JPEG output
      * 4. High-quality progressive downscale to max 1600 px (no upscaling)
-     * 5. Draw "Dansary" watermark at bottom-right (navy #000080, bold italic, ~4% width, 3% inset, light outline)
+     * 5. Draw "Dansary" watermark at bottom-right (white #FFFFFF at 85%, bold italic, 2.4% width, 3% inset, 50% black soft drop shadow)
      * 6. Compress JPEG starting at quality 85, stepping down to min 70 while > 400 KB
      * 7. If still > 400 KB and max edge > 1280 px, downscale unwatermarked source to 1280 px,
      *    re-apply watermark at exact proportional size, and re-compress JPEG 85..70
@@ -227,10 +227,13 @@ class MediaStorageManager(private val context: Context) : PhotoStorage {
         const val QUALITY_STEP = 5
 
         const val WATERMARK_TEXT = "Dansary"
-        const val WATERMARK_NAVY_COLOR = 0xFF000080.toInt()
-        const val WATERMARK_STROKE_COLOR = 0xE6FFFFFF.toInt()
+        const val WATERMARK_FILL_COLOR = 0xD9FFFFFF.toInt()
+        const val WATERMARK_SHADOW_COLOR = 0x80000000.toInt()
         const val WATERMARK_MARGIN_FRACTION = 0.03f
-        const val WATERMARK_TEXT_SIZE_FRACTION = 0.04f
+        const val WATERMARK_TEXT_SIZE_FRACTION = 0.024f
+        const val WATERMARK_SHADOW_RADIUS_FRACTION = 0.14f
+        const val WATERMARK_SHADOW_DX_FRACTION = 0.06f
+        const val WATERMARK_SHADOW_DY_FRACTION = 0.07f
 
         internal fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
             var inSampleSize = 1
@@ -323,8 +326,8 @@ class MediaStorageManager(private val context: Context) : PhotoStorage {
 
         /**
          * Returns a fresh mutable copy of [source] with the "Dansary" watermark drawn in the
-         * bottom-right corner: navy #000080, bold italic, ~4% image width, ~3% margin from
-         * edges, and a thin light stroke so it remains crisp over dark backgrounds.
+         * bottom-right corner: white #FFFFFF at 85% opacity, bold italic, 2.4% image width,
+         * 3% margin from edges, and a soft 50% black drop shadow offset slightly down-right.
          */
         internal fun renderWatermarkCopy(
             source: Bitmap,
@@ -343,38 +346,28 @@ class MediaStorageManager(private val context: Context) : PhotoStorage {
         ) {
             if (imageWidth <= 0 || imageHeight <= 0) return
 
-            val textSizePx = (imageWidth * WATERMARK_TEXT_SIZE_FRACTION).coerceAtLeast(12f)
+            val textSizePx = (imageWidth * WATERMARK_TEXT_SIZE_FRACTION).coerceAtLeast(8f)
             val marginPx = imageWidth * WATERMARK_MARGIN_FRACTION
-            val strokeWidthPx = (textSizePx * 0.14f).coerceAtLeast(1.6f)
-
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.typeface = typeface
-                textSize = textSizePx
-                isFakeBoldText = true
-                style = Paint.Style.STROKE
-                strokeWidth = strokeWidthPx
-                strokeJoin = Paint.Join.ROUND
-                strokeCap = Paint.Cap.ROUND
-                color = WATERMARK_STROKE_COLOR
-                textAlign = Paint.Align.RIGHT
-            }
+            val shadowRadiusPx = (textSizePx * WATERMARK_SHADOW_RADIUS_FRACTION).coerceAtLeast(1.5f)
+            val shadowDxPx = (textSizePx * WATERMARK_SHADOW_DX_FRACTION).coerceAtLeast(1f)
+            val shadowDyPx = (textSizePx * WATERMARK_SHADOW_DY_FRACTION).coerceAtLeast(1f)
 
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.typeface = typeface
                 textSize = textSizePx
                 isFakeBoldText = true
                 style = Paint.Style.FILL
-                color = WATERMARK_NAVY_COLOR
+                color = WATERMARK_FILL_COLOR
                 textAlign = Paint.Align.RIGHT
+                setShadowLayer(shadowRadiusPx, shadowDxPx, shadowDyPx, WATERMARK_SHADOW_COLOR)
             }
 
             val metrics = fillPaint.fontMetrics
-            // Right edge sits at 3% inset; descender bottom sits safely at 3% inset (inside 16dp rounded arc)
-            val x = (imageWidth - marginPx - strokeWidthPx * 0.5f).coerceAtLeast(0f)
-            val baselineY = (imageHeight - marginPx - strokeWidthPx * 0.5f - metrics.descent)
+            // Right edge sits at 3% inset; descender + shadow offset sit safely at 3% inset (inside 16dp rounded arc)
+            val x = (imageWidth - marginPx - shadowDxPx).coerceAtLeast(0f)
+            val baselineY = (imageHeight - marginPx - shadowDyPx - metrics.descent)
                 .coerceIn(-metrics.ascent, imageHeight.toFloat())
 
-            canvas.drawText(WATERMARK_TEXT, x, baselineY, strokePaint)
             canvas.drawText(WATERMARK_TEXT, x, baselineY, fillPaint)
         }
 

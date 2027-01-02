@@ -36,13 +36,63 @@ enum class RichTextColor(
     }
 }
 
+enum class InlineImageAlign(
+    val key: String,
+    val labelVi: String
+) {
+    LEFT("left", "Trái"),
+    CENTER("center", "Giữa"),
+    RIGHT("right", "Phải");
+
+    companion object {
+        fun fromKey(raw: String?): InlineImageAlign {
+            return when (raw?.trim()?.lowercase()) {
+                "left", "trai", "l" -> LEFT
+                "right", "phai", "r" -> RIGHT
+                else -> CENTER
+            }
+        }
+    }
+}
+
+enum class InlineImageWidth(
+    val key: String,
+    val labelVi: String,
+    val fraction: Float
+) {
+    THIRD("third", "1/3", 1f / 3f),
+    HALF("half", "1/2", 0.5f),
+    TWO_THIRD("two_third", "2/3", 2f / 3f),
+    FULL("full", "Toàn khổ", 1f);
+
+    companion object {
+        fun fromKey(raw: String?): InlineImageWidth {
+            return when (raw?.trim()?.lowercase()) {
+                "third", "1/3", "1_3" -> THIRD
+                "half", "1/2", "1_2" -> HALF
+                "two_third", "two-third", "2/3", "2_3" -> TWO_THIRD
+                else -> FULL
+            }
+        }
+    }
+}
+
 sealed class RichTextBlock {
     data class Heading(val level: Int, val text: String) : RichTextBlock()
     data class Quote(val text: String) : RichTextBlock()
     data class Bullet(val text: String) : RichTextBlock()
     data class Paragraph(val text: String) : RichTextBlock()
     data object Divider : RichTextBlock()
-    data class InlineImage(val oneBasedIndex: Int, val caption: String) : RichTextBlock()
+    data class InlineImage(
+        val oneBasedIndex: Int,
+        val caption: String,
+        val alignment: InlineImageAlign = InlineImageAlign.CENTER,
+        val width: InlineImageWidth = InlineImageWidth.FULL
+    ) : RichTextBlock() {
+        val prefersTextWrap: Boolean
+            get() = (alignment == InlineImageAlign.LEFT || alignment == InlineImageAlign.RIGHT) &&
+                (width == InlineImageWidth.THIRD || width == InlineImageWidth.HALF)
+    }
 }
 
 data class WritingTemplate(
@@ -93,25 +143,20 @@ object MementoRichText {
         }
 
         val dividerRegex = Regex("^([-*_]\\s*){3,}$")
-        val inlineImageRegex = Regex("^!\\[([^\\]]*)\\]\\(anh:(\\d+)\\)$", RegexOption.IGNORE_CASE)
 
         for (rawLine in lines) {
             val trimmedStart = rawLine.trimStart()
             val trimmed = trimmedStart.trimEnd()
-            val imageMatch = inlineImageRegex.matchEntire(trimmed)
+            val inlineImage = parseInlineImageMarkerLine(trimmed)
             when {
                 trimmedStart.isBlank() -> {
                     flushQuote()
                     flushParagraph()
                 }
-                imageMatch != null -> {
+                inlineImage != null -> {
                     flushQuote()
                     flushParagraph()
-                    val caption = imageMatch.groupValues[1].trim()
-                    val index = imageMatch.groupValues[2].toIntOrNull()
-                    if (index != null && index >= 1) {
-                        blocks.add(RichTextBlock.InlineImage(oneBasedIndex = index, caption = caption))
-                    }
+                    blocks.add(inlineImage)
                 }
                 dividerRegex.matches(trimmed) -> {
                     flushQuote()
@@ -444,13 +489,51 @@ object MementoRichText {
         )
     }
 
+    private val inlineImageMarkerRegex = Regex(
+        "^!\\[([^\\]]*)\\]\\(anh:(\\d+)(?:\\|([a-zA-Z_\\-/0-9]+))?(?:\\|([a-zA-Z_\\-/0-9]+))?\\)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun parseInlineImageMarkerLine(line: String): RichTextBlock.InlineImage? {
+        val match = inlineImageMarkerRegex.matchEntire(line.trim()) ?: return null
+        val index = match.groupValues[2].toIntOrNull() ?: return null
+        if (index < 1) return null
+        val caption = match.groupValues[1].trim()
+        val alignKey = match.groupValues.getOrNull(3)?.takeIf { it.isNotBlank() }
+        val widthKey = match.groupValues.getOrNull(4)?.takeIf { it.isNotBlank() }
+        return RichTextBlock.InlineImage(
+            oneBasedIndex = index,
+            caption = caption,
+            alignment = InlineImageAlign.fromKey(alignKey),
+            width = InlineImageWidth.fromKey(widthKey)
+        )
+    }
+
+    fun formatInlineImageMarker(
+        oneBasedIndex: Int,
+        caption: String,
+        alignment: InlineImageAlign = InlineImageAlign.CENTER,
+        width: InlineImageWidth = InlineImageWidth.FULL
+    ): String {
+        val safeCaption = caption.replace('[', '(').replace(']', ')').trim()
+        return if (alignment == InlineImageAlign.CENTER && width == InlineImageWidth.FULL) {
+            "![$safeCaption](anh:$oneBasedIndex)"
+        } else {
+            "![$safeCaption](anh:$oneBasedIndex|${alignment.key}|${width.key})"
+        }
+    }
+
     fun insertInlineImageMarker(
         value: TextFieldValue,
         oneBasedIndex: Int,
-        caption: String = "Chú thích ảnh"
+        caption: String = "Chú thích ảnh",
+        alignment: InlineImageAlign = InlineImageAlign.CENTER,
+        width: InlineImageWidth = InlineImageWidth.FULL
     ): TextFieldValue {
-        val safeCaption = caption.replace('[', '(').replace(']', ')').trim()
-        return insertBlockSnippet(value, "![$safeCaption](anh:$oneBasedIndex)")
+        return insertBlockSnippet(
+            value,
+            formatInlineImageMarker(oneBasedIndex, caption, alignment, width)
+        )
     }
 
     val writingTemplates: List<WritingTemplate> = listOf(

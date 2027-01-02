@@ -73,14 +73,24 @@ class MementoPhotoCompressionUnitTest {
 
     @Test
     fun renderWatermarkCopy_drawsBottomRightWithoutMutatingSource() {
+        assertEquals(0.024f, MediaStorageManager.WATERMARK_TEXT_SIZE_FRACTION, 0.0001f)
+        assertEquals(0.03f, MediaStorageManager.WATERMARK_MARGIN_FRACTION, 0.0001f)
+        assertEquals(0xD9FFFFFF.toInt(), MediaStorageManager.WATERMARK_FILL_COLOR)
+        assertEquals(0x80000000.toInt(), MediaStorageManager.WATERMARK_SHADOW_COLOR)
+
+        // 1. On dark background: verify 85% white fill (#FFFFFF over black -> ~217 gray) and no navy pixels
         val dark = Bitmap.createBitmap(1000, 750, Bitmap.Config.ARGB_8888)
         dark.eraseColor(Color.BLACK)
-        val marked = MediaStorageManager.renderWatermarkCopy(dark)
+        val markedDark = MediaStorageManager.renderWatermarkCopy(dark)
+        // 2. On pure white background: verify black soft drop shadow makes the watermark readable
+        val light = Bitmap.createBitmap(1000, 750, Bitmap.Config.ARGB_8888)
+        light.eraseColor(Color.WHITE)
+        val markedLight = MediaStorageManager.renderWatermarkCopy(light)
         try {
             // Source remains pure black (never double-watermarked if fallback resize runs)
             var sourceChanged = false
-            for (x in 700 until 1000 step 5) {
-                for (y in 640 until 750 step 5) {
+            for (x in 750 until 1000 step 5) {
+                for (y in 660 until 750 step 5) {
                     if (dark.getPixel(x, y) != Color.BLACK) {
                         sourceChanged = true
                         break
@@ -89,32 +99,43 @@ class MementoPhotoCompressionUnitTest {
             }
             assertFalse("Original source bitmap must stay unwatermarked", sourceChanged)
 
-            // Watermarked copy contains visible navy fill and light outline pixels in bottom-right region
-            var brightOutlinePixels = 0
-            var navyFillPixels = 0
-            for (x in 700 until 990) {
-                for (y in 640 until 735) {
-                    val p = marked.getPixel(x, y)
+            var whiteFillPixels = 0
+            var navyPixels = 0
+            for (x in 750 until 990) {
+                for (y in 660 until 740) {
+                    val p = markedDark.getPixel(x, y)
                     val r = Color.red(p)
                     val g = Color.green(p)
                     val b = Color.blue(p)
-                    if (r > 180 && g > 180 && b > 180) brightOutlinePixels++
-                    if (b > 90 && b > r + 40 && b > g + 40) navyFillPixels++
+                    if (r >= 180 && g >= 180 && b >= 180) whiteFillPixels++
+                    if (b > r + 40 && b > g + 40) navyPixels++
                 }
             }
-            assertTrue("Expected light outline pixels around watermark, got $brightOutlinePixels", brightOutlinePixels > 20)
-            assertTrue("Expected navy #000080 watermark pixels, got $navyFillPixels", navyFillPixels > 20)
+            assertTrue("Expected white (~85% opacity) watermark pixels, got $whiteFillPixels", whiteFillPixels > 20)
+            assertEquals("Watermark should no longer draw navy pixels", 0, navyPixels)
 
-            // Verify outer 2.5% corner stays untouched so 16dp rounded corners cannot clip the text
+            var shadowPixelsOnWhite = 0
+            for (x in 750 until 990) {
+                for (y in 660 until 740) {
+                    val p = markedLight.getPixel(x, y)
+                    val luma = (Color.red(p) + Color.green(p) + Color.blue(p)) / 3
+                    if (luma < 235) shadowPixelsOnWhite++
+                }
+            }
+            assertTrue("Expected soft black drop shadow pixels on white background, got $shadowPixelsOnWhite", shadowPixelsOnWhite > 20)
+
+            // Verify outer corner stays clear of watermark glyphs (safe inside 16dp rounded corners)
             var cornerBleedPixels = 0
             for (x in 978 until 1000) {
-                for (y in 728 until 750) {
-                    if (marked.getPixel(x, y) != Color.BLACK) cornerBleedPixels++
+                for (y in 730 until 750) {
+                    if (Color.red(markedDark.getPixel(x, y)) > 20) cornerBleedPixels++
                 }
             }
             assertEquals("Watermark should stay clear of the extreme bottom-right corner", 0, cornerBleedPixels)
         } finally {
-            marked.recycle()
+            markedLight.recycle()
+            light.recycle()
+            markedDark.recycle()
             dark.recycle()
         }
     }

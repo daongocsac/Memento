@@ -65,6 +65,9 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.rounded.FormatAlignLeft
+import androidx.compose.material.icons.rounded.FormatAlignRight
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FormatItalic
@@ -73,6 +76,7 @@ import androidx.compose.material.icons.rounded.HorizontalRule
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -161,6 +165,8 @@ import com.example.ui.components.rememberArticlePhotoInfo
 import com.example.ui.theme.BeVietnamProFontFamily
 import com.example.ui.theme.LoraFontFamily
 import com.example.util.CategoryIconMapper
+import com.example.util.InlineImageAlign
+import com.example.util.InlineImageWidth
 import com.example.util.MementoRichText
 import com.example.util.RichTextColor
 import com.example.util.VietnameseDateTimeUtils
@@ -179,11 +185,15 @@ private sealed class EditorSegment {
     data class PhotoBlock(
         override val id: Long,
         val oneBasedIndex: Int,
-        val caption: String
-    ) : EditorSegment()
+        val caption: String,
+        val alignment: InlineImageAlign = InlineImageAlign.CENTER,
+        val width: InlineImageWidth = InlineImageWidth.FULL
+    ) : EditorSegment() {
+        val prefersTextWrap: Boolean
+            get() = (alignment == InlineImageAlign.LEFT || alignment == InlineImageAlign.RIGHT) &&
+                (width == InlineImageWidth.THIRD || width == InlineImageWidth.HALF)
+    }
 }
-
-private val inlineImageLineRegex = Regex("^!\\[([^\\]]*)\\]\\(anh:(\\d+)\\)$", RegexOption.IGNORE_CASE)
 
 private fun parseDescriptionToSegments(
     rawText: String,
@@ -202,20 +212,19 @@ private fun parseDescriptionToSegments(
     }
 
     for (line in lines) {
-        val match = inlineImageLineRegex.matchEntire(line.trim())
-        if (match != null) {
-            val idx = match.groupValues[2].toIntOrNull()
-            if (idx != null && idx >= 1) {
-                flushText(force = true)
-                result.add(
-                    EditorSegment.PhotoBlock(
-                        id = nextId(),
-                        oneBasedIndex = idx,
-                        caption = match.groupValues[1].trim()
-                    )
+        val inlineImage = MementoRichText.parseInlineImageMarkerLine(line)
+        if (inlineImage != null) {
+            flushText(force = true)
+            result.add(
+                EditorSegment.PhotoBlock(
+                    id = nextId(),
+                    oneBasedIndex = inlineImage.oneBasedIndex,
+                    caption = inlineImage.caption,
+                    alignment = inlineImage.alignment,
+                    width = inlineImage.width
                 )
-                continue
-            }
+            )
+            continue
         }
         buffer.add(line)
     }
@@ -236,8 +245,14 @@ private fun serializeSegments(segments: List<EditorSegment>): String {
                     if (trimmed.isNotBlank()) add(trimmed)
                 }
                 is EditorSegment.PhotoBlock -> {
-                    val safeCaption = seg.caption.replace('[', '(').replace(']', ')').trim()
-                    add("![$safeCaption](anh:${seg.oneBasedIndex})")
+                    add(
+                        MementoRichText.formatInlineImageMarker(
+                            oneBasedIndex = seg.oneBasedIndex,
+                            caption = seg.caption,
+                            alignment = seg.alignment,
+                            width = seg.width
+                        )
+                    )
                 }
             }
         }
@@ -295,6 +310,7 @@ fun EventEditorScreen(
     var isFocusMode by remember { mutableStateOf(false) }
     var showColorPalette by remember { mutableStateOf(false) }
     var selectedTextColor by remember { mutableStateOf(RichTextColor.DEFAULT) }
+    var selectedPhotoSegmentId by remember { mutableStateOf<Long?>(null) }
 
     var nextSegId by remember { mutableLongStateOf(1L) }
     fun allocateId(): Long = nextSegId++
@@ -369,17 +385,30 @@ fun EventEditorScreen(
         commitSegments(updated, recordUndo = false)
     }
 
-    fun insertPhotoInline(oneBasedIndex: Int, caption: String) {
+    fun insertPhotosInline(
+        items: List<Pair<Int, String>>,
+        alignment: InlineImageAlign = InlineImageAlign.CENTER,
+        width: InlineImageWidth = InlineImageWidth.FULL
+    ) {
+        if (items.isEmpty()) return
         pushUndo(lastSyncedSerialized)
         val targetIdx = segments.indexOfFirst {
             it.id == activeTextSegmentId && it is EditorSegment.TextBlock
         }.takeIf { it >= 0 } ?: segments.indexOfLast { it is EditorSegment.TextBlock }
 
-        if (targetIdx < 0) {
-            commitSegments(
-                segments + EditorSegment.PhotoBlock(allocateId(), oneBasedIndex, caption.trim()),
-                recordUndo = false
+        val photoBlocks = items.map { (oneBasedIndex, caption) ->
+            EditorSegment.PhotoBlock(
+                id = allocateId(),
+                oneBasedIndex = oneBasedIndex,
+                caption = caption.trim(),
+                alignment = alignment,
+                width = width
             )
+        }
+
+        if (targetIdx < 0) {
+            selectedPhotoSegmentId = photoBlocks.first().id
+            commitSegments(segments + photoBlocks, recordUndo = false)
             return
         }
 
@@ -393,12 +422,27 @@ fun EventEditorScreen(
         val newList = buildList {
             addAll(segments.subList(0, targetIdx))
             add(target.copy(value = TextFieldValue(before, TextRange(before.length))))
-            add(EditorSegment.PhotoBlock(allocateId(), oneBasedIndex, caption.trim()))
+            photoBlocks.forEachIndexed { idx, p ->
+                add(p)
+                if (idx < photoBlocks.lastIndex) {
+                    add(EditorSegment.TextBlock(allocateId(), TextFieldValue("", TextRange(0))))
+                }
+            }
             add(afterBlock)
             addAll(segments.subList(targetIdx + 1, segments.size))
         }
         activeTextSegmentId = afterBlock.id
+        selectedPhotoSegmentId = photoBlocks.first().id
         commitSegments(newList, recordUndo = false)
+    }
+
+    fun insertPhotoInline(
+        oneBasedIndex: Int,
+        caption: String,
+        alignment: InlineImageAlign = InlineImageAlign.CENTER,
+        width: InlineImageWidth = InlineImageWidth.FULL
+    ) {
+        insertPhotosInline(listOf(oneBasedIndex to caption), alignment = alignment, width = width)
     }
 
     fun removeAttachedPhotoAndSyncInline(path: String) {
@@ -422,22 +466,72 @@ fun EventEditorScreen(
         }
     }
 
+    fun canMovePhotoSegment(segIndex: Int, moveUp: Boolean): Boolean {
+        return if (moveUp) {
+            val prevText = segments.getOrNull(segIndex - 1) as? EditorSegment.TextBlock
+            segIndex > 1 || (prevText != null && prevText.value.text.isNotBlank())
+        } else {
+            val nextText = segments.getOrNull(segIndex + 1) as? EditorSegment.TextBlock
+            segIndex < segments.lastIndex - 1 || (nextText != null && nextText.value.text.isNotBlank())
+        }
+    }
+
     fun movePhotoSegment(photoId: Long, moveUp: Boolean) {
         val idx = segments.indexOfFirst { it.id == photoId }
         if (idx < 0) return
         val mutable = segments.toMutableList()
         val photo = mutable[idx]
-        if (moveUp && idx > 0) {
-            val targetIdx = (idx - 2).coerceAtLeast(0)
-            mutable.removeAt(idx)
-            mutable.add(targetIdx, photo)
-            commitSegments(mutable, recordUndo = true)
-        } else if (!moveUp && idx < mutable.lastIndex) {
-            val targetIdx = (idx + 2).coerceAtMost(mutable.size)
-            mutable.removeAt(idx)
-            val safeTarget = (targetIdx - 1).coerceIn(0, mutable.size)
-            mutable.add(safeTarget, photo)
-            commitSegments(mutable, recordUndo = true)
+
+        if (moveUp) {
+            val prevText = mutable.getOrNull(idx - 1) as? EditorSegment.TextBlock
+            val prevParas = prevText?.value?.text?.split(Regex("\\n\\s*\\n"))
+                ?.map { it.trim('\n') }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            if (prevText != null && prevParas.isNotEmpty()) {
+                val stayBefore = prevParas.dropLast(1).joinToString("\n\n")
+                val movedBelow = prevParas.last()
+                mutable[idx - 1] = prevText.copy(value = TextFieldValue(stayBefore, TextRange(stayBefore.length)))
+                val nextText = mutable.getOrNull(idx + 1) as? EditorSegment.TextBlock
+                if (nextText != null) {
+                    val combinedBelow = listOf(movedBelow, nextText.value.text.trimStart('\n'))
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n\n")
+                    mutable[idx + 1] = nextText.copy(value = TextFieldValue(combinedBelow, TextRange(0)))
+                } else {
+                    mutable.add(idx + 1, EditorSegment.TextBlock(allocateId(), TextFieldValue(movedBelow, TextRange(0))))
+                }
+                commitSegments(mutable, recordUndo = true)
+            } else if (idx > 1) {
+                mutable.removeAt(idx)
+                mutable.add((idx - 2).coerceAtLeast(0), photo)
+                commitSegments(mutable, recordUndo = true)
+            }
+        } else {
+            val nextText = mutable.getOrNull(idx + 1) as? EditorSegment.TextBlock
+            val nextParas = nextText?.value?.text?.split(Regex("\\n\\s*\\n"))
+                ?.map { it.trim('\n') }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            if (nextText != null && nextParas.isNotEmpty()) {
+                val movedAbove = nextParas.first()
+                val stayBelow = nextParas.drop(1).joinToString("\n\n")
+                mutable[idx + 1] = nextText.copy(value = TextFieldValue(stayBelow, TextRange(0)))
+                val prevText = mutable.getOrNull(idx - 1) as? EditorSegment.TextBlock
+                if (prevText != null) {
+                    val combinedAbove = listOf(prevText.value.text.trimEnd('\n'), movedAbove)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n\n")
+                    mutable[idx - 1] = prevText.copy(value = TextFieldValue(combinedAbove, TextRange(combinedAbove.length)))
+                } else {
+                    mutable.add(idx, EditorSegment.TextBlock(allocateId(), TextFieldValue(movedAbove, TextRange(movedAbove.length))))
+                }
+                commitSegments(mutable, recordUndo = true)
+            } else if (idx < mutable.lastIndex - 1) {
+                mutable.removeAt(idx)
+                mutable.add((idx + 1).coerceIn(0, mutable.size), photo)
+                commitSegments(mutable, recordUndo = true)
+            }
         }
     }
 
@@ -466,7 +560,10 @@ fun EventEditorScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
     ) { uris ->
-        viewModel.onPhotosPicked(uris)
+        viewModel.onPhotosPicked(uris) { addedIndexed ->
+            // Insert newly picked photo(s) directly at the user's current cursor position
+            insertPhotosInline(addedIndexed.map { (oneBasedIdx, _) -> oneBasedIdx to "" })
+        }
     }
 
     fun launchPhotoPicker() {
@@ -1086,18 +1183,35 @@ fun EventEditorScreen(
                                 is EditorSegment.PhotoBlock -> {
                                     val photoIndexZero = segment.oneBasedIndex - 1
                                     val photoPath = uiState.attachments.getOrNull(photoIndexZero)
+                                    val isSelected = selectedPhotoSegmentId == segment.id
                                     InlineEditorPhotoCard(
                                         photoPath = photoPath,
                                         oneBasedIndex = segment.oneBasedIndex,
                                         caption = segment.caption,
-                                        canMoveUp = segIndex > 1,
-                                        canMoveDown = segIndex < segments.lastIndex - 1,
+                                        alignment = segment.alignment,
+                                        width = segment.width,
+                                        isToolbarExpanded = isSelected,
+                                        canMoveUp = canMovePhotoSegment(segIndex, moveUp = true),
+                                        canMoveDown = canMovePhotoSegment(segIndex, moveUp = false),
+                                        onToggleToolbar = {
+                                            selectedPhotoSegmentId = if (isSelected) null else segment.id
+                                        },
+                                        onAlignmentChange = { newAlign ->
+                                            val updatedList = segments.toMutableList()
+                                            updatedList[segIndex] = segment.copy(alignment = newAlign)
+                                            commitSegments(updatedList, recordUndo = true)
+                                        },
+                                        onWidthChange = { newWidth ->
+                                            val updatedList = segments.toMutableList()
+                                            updatedList[segIndex] = segment.copy(width = newWidth)
+                                            commitSegments(updatedList, recordUndo = true)
+                                        },
                                         onCaptionChange = { newCaption ->
                                             val updatedList = segments.toMutableList()
                                             updatedList[segIndex] = segment.copy(caption = newCaption)
                                             commitSegments(updatedList, recordUndo = false)
                                         },
-                                        onPhotoClick = {
+                                        onZoomClick = {
                                             if (photoPath != null && photoIndexZero in uiState.attachments.indices) {
                                                 previewPhotoIndex = photoIndexZero
                                             }
@@ -1105,6 +1219,9 @@ fun EventEditorScreen(
                                         onMoveUp = { movePhotoSegment(segment.id, moveUp = true) },
                                         onMoveDown = { movePhotoSegment(segment.id, moveUp = false) },
                                         onRemoveFromInline = {
+                                            if (selectedPhotoSegmentId == segment.id) {
+                                                selectedPhotoSegmentId = null
+                                            }
                                             val updatedList = segments.filterNot { it.id == segment.id }
                                             commitSegments(updatedList, recordUndo = true)
                                         }
@@ -1564,20 +1681,40 @@ fun EventEditorScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InlineEditorPhotoCard(
     photoPath: String?,
     oneBasedIndex: Int,
     caption: String,
+    alignment: InlineImageAlign,
+    width: InlineImageWidth,
+    isToolbarExpanded: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    onToggleToolbar: () -> Unit,
+    onAlignmentChange: (InlineImageAlign) -> Unit,
+    onWidthChange: (InlineImageWidth) -> Unit,
     onCaptionChange: (String) -> Unit,
-    onPhotoClick: () -> Unit,
+    onZoomClick: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onRemoveFromInline: () -> Unit
 ) {
     val photoInfo = rememberArticlePhotoInfo(photoPath)
+    val prefersWrap = (alignment == InlineImageAlign.LEFT || alignment == InlineImageAlign.RIGHT) &&
+        (width == InlineImageWidth.THIRD || width == InlineImageWidth.HALF)
+    val horizontalPreviewAlign = when (alignment) {
+        InlineImageAlign.LEFT -> Alignment.Start
+        InlineImageAlign.RIGHT -> Alignment.End
+        InlineImageAlign.CENTER -> Alignment.CenterHorizontally
+    }
+    val layoutSummary = buildString {
+        append(alignment.labelVi)
+        append(" · ")
+        append(width.labelVi)
+        if (prefersWrap) append(" · Chữ chạy quanh")
+    }
 
     Surface(
         modifier = Modifier
@@ -1585,24 +1722,40 @@ private fun InlineEditorPhotoCard(
             .padding(horizontal = 12.dp, vertical = 4.dp),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(
+            if (isToolbarExpanded) 1.5.dp else 1.dp,
+            if (isToolbarExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Column(
             modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Ảnh minh họa #$oneBasedIndex",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = "Ảnh minh họa #$oneBasedIndex",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "$layoutSummary (chạm ảnh để chỉnh)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = onMoveUp,
@@ -1611,7 +1764,7 @@ private fun InlineEditorPhotoCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowUpward,
-                            contentDescription = "Đưa ảnh lên trên",
+                            contentDescription = "Chuyển ảnh lên trên",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1622,7 +1775,7 @@ private fun InlineEditorPhotoCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowDownward,
-                            contentDescription = "Đưa ảnh xuống dưới",
+                            contentDescription = "Chuyển ảnh xuống dưới",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1632,7 +1785,7 @@ private fun InlineEditorPhotoCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Bỏ ảnh khỏi vị trí giữa bài",
+                            contentDescription = "Xóa ảnh khỏi bài",
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1640,43 +1793,210 @@ private fun InlineEditorPhotoCard(
                 }
             }
 
-            val info = photoInfo
-            if (info != null) {
-                NaturalAspectPhotoImage(
-                    info = info,
-                    contentDescription = caption.ifBlank { "Ảnh minh họa $oneBasedIndex" },
-                    targetMaxPx = 1280,
-                    fallbackAspectRatio = 4f / 3f,
-                    maxPortraitHeight = 420.dp,
-                    onClick = onPhotoClick,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = horizontalPreviewAlign
+            ) {
+                val info = photoInfo
+                if (info != null) {
+                    NaturalAspectPhotoImage(
+                        info = info,
+                        contentDescription = caption.ifBlank { "Ảnh minh họa $oneBasedIndex" },
+                        targetMaxPx = 1280,
+                        fallbackAspectRatio = 4f / 3f,
+                        maxPortraitHeight = 360.dp,
+                        onClick = onToggleToolbar,
+                        modifier = Modifier.fillMaxWidth(width.fraction)
+                    )
+                } else {
+                    Surface(
+                        onClick = onToggleToolbar,
+                        shape = ArticlePhotoShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, articlePhotoBorderColor()),
+                        shadowElevation = articlePhotoShadowElevation(),
+                        modifier = Modifier
+                            .fillMaxWidth(width.fraction)
+                            .height(100.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.BrokenImage,
+                                contentDescription = "Ảnh không còn trên thiết bị",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(
+                                text = "Không tìm thấy tệp ảnh #$oneBasedIndex",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = isToolbarExpanded) {
                 Surface(
-                    shape = ArticlePhotoShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, articlePhotoBorderColor()),
-                    shadowElevation = articlePhotoShadowElevation(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(100.dp)
+                        .testTag("editor_photo_toolbar_$oneBasedIndex")
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.BrokenImage,
-                            contentDescription = "Ảnh không còn trên thiết bị",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
                         Text(
-                            text = "Không tìm thấy tệp ảnh #$oneBasedIndex",
+                            text = "Căn lề",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            InlineImageAlign.entries.forEach { option ->
+                                val selected = alignment == option
+                                val icon = when (option) {
+                                    InlineImageAlign.LEFT -> Icons.Rounded.FormatAlignLeft
+                                    InlineImageAlign.CENTER -> Icons.Rounded.FormatAlignCenter
+                                    InlineImageAlign.RIGHT -> Icons.Rounded.FormatAlignRight
+                                }
+                                Surface(
+                                    onClick = { onAlignmentChange(option) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("editor_photo_align_${option.key}_$oneBasedIndex")
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = option.labelVi,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "Kích thước (theo chiều rộng bài viết)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            InlineImageWidth.entries.forEach { option ->
+                                val selected = width == option
+                                Surface(
+                                    onClick = { onWidthChange(option) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("editor_photo_size_${option.key}_$oneBasedIndex")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = option.labelVi,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = if (prefersWrap) {
+                                "Chữ ở đoạn kế tiếp sẽ tự chạy bao quanh ảnh. Bấm nút con mắt (Xem trước) để xem đúng bố cục đăng bài."
+                            } else {
+                                "Ảnh nằm riêng một hàng, chữ hiển thị ở trên và dưới."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        if (photoInfo != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = onZoomClick,
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ZoomIn,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Xem phóng to")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1698,7 +2018,7 @@ private fun InlineEditorPhotoCard(
                     fontFamily = LoraFontFamily,
                     fontStyle = FontStyle.Italic,
                     textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 ),
                 singleLine = true,
                 colors = TextFieldDefaults.colors(
